@@ -84,6 +84,8 @@ export interface RecordRequestArgs {
   durationMs: number;
   statusCode: number;
   ip?: string;
+  errorKind?: string;   // NEW (M35)
+  lastError?: string;   // NEW (M35)
 }
 
 export async function recordRequest(args: RecordRequestArgs): Promise<RequestLog> {
@@ -96,6 +98,8 @@ export async function recordRequest(args: RecordRequestArgs): Promise<RequestLog
       ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
       ...(args.repoRequested !== undefined ? { repoRequested: args.repoRequested } : {}),
       ...(args.ip !== undefined ? { ip: args.ip } : {}),
+      lastError: args.lastError ?? null,
+      errorKind: args.errorKind ?? null,
     },
   });
 }
