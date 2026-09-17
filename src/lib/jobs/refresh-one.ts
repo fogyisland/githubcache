@@ -18,6 +18,7 @@ import {
   AppError,
 } from '@/lib/errors';
 import { logger } from '@/lib/logger';
+import { recordRequest, classifyError } from '@/lib/db/request-log';
 
 /**
  * Result of a single refresh job attempt, returned to the scheduler (M5.5)
@@ -274,6 +275,15 @@ async function refreshCore(job: RefreshJob): Promise<RefreshJobResult> {
     );
     return { status: 'done' };
   } catch (e: unknown) {
+    void recordRequest({
+      endpoint: 'refresh',
+      repoRequested: `${job.owner}/${job.name}`,
+      cacheHit: false,
+      durationMs: 0,
+      statusCode: 502, // upstream abstraction; the actual code lives in handleError
+      errorKind: classifyError(e),
+      lastError: e instanceof Error ? e.message : String(e),
+    }).catch((err: unknown) => logger.error({ err }, 'refresh-one: request log failed'));
     return handleError(e, job);
   }
 }
