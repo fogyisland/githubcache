@@ -6,6 +6,21 @@ import { findRepoByCanonical, createRepo, updateRepo } from '@/lib/db/repositori
 import { logger } from '@/lib/logger';
 import type { ReleaseSummary, BranchSummary } from '@/lib/github/client';
 
+// Schema is frozen (1.0 release, CLAUDE.md) — we cannot widen
+// VARCHAR(100) on repo_branches.name or repo_releases.tag. GitHub has
+// no length cap on branch or tag names (real-world: stale
+// `dependabot/...` branches and `release/<date>/...` tags regularly
+// exceed 100 chars), so MySQL would reject the whole createMany batch
+// on the first overflowing row. Truncate defensively at the write site;
+// the full original value remains in `metadata.branches` /
+// `metadata.recentReleases` JSON for readers that need it.
+const MAX_BRANCH_NAME_LEN = 100;
+const MAX_RELEASE_TAG_LEN = 100;
+
+function truncateForColumn(value: string, max: number): string {
+  return value.length <= max ? value : value.slice(0, max);
+}
+
 export async function storeRepoMetadata(args: {
   owner: string;
   name: string;
@@ -188,21 +203,32 @@ export async function storeRepoReleases(
     releaseCount: releases.length,
   };
 
+  // Truncate `tag` to fit VARCHAR(100). Dedupe by truncated value to
+  // defend against the rare collision case (two long tags with the
+  // same first 100 chars) — the @@unique([repositoryId, tag])
+  // constraint would otherwise reject the whole createMany batch.
+  const releaseRows: Prisma.RepoReleaseCreateManyInput[] = [];
+  const seenTags = new Set<string>();
+  let truncatedTagCount = 0;
+  for (const r of releases) {
+    const tag = truncateForColumn(r.tag_name, MAX_RELEASE_TAG_LEN);
+    if (tag.length < r.tag_name.length) truncatedTagCount += 1;
+    if (seenTags.has(tag)) continue;
+    seenTags.add(tag);
+    releaseRows.push({
+      repositoryId: repo.id,
+      tag,
+      name: r.name,
+      publishedAt: r.published_at ? new Date(r.published_at) : new Date(),
+      prerelease: r.prerelease,
+      draft: r.draft,
+    });
+  }
+
   await prisma.$transaction([
     prisma.repoRelease.deleteMany({ where: { repositoryId: repo.id } }),
-    ...(releases.length > 0
-      ? [
-          prisma.repoRelease.createMany({
-            data: releases.map((r) => ({
-              repositoryId: repo.id,
-              tag: r.tag_name,
-              name: r.name,
-              publishedAt: r.published_at ? new Date(r.published_at) : new Date(),
-              prerelease: r.prerelease,
-              draft: r.draft,
-            })),
-          }),
-        ]
+    ...(releaseRows.length > 0
+      ? [prisma.repoRelease.createMany({ data: releaseRows })]
       : []),
     prisma.repository.update({
       where: { id: repo.id },
@@ -213,8 +239,14 @@ export async function storeRepoReleases(
       },
     }),
   ]);
+  if (truncatedTagCount > 0) {
+    logger.warn(
+      { owner, name, truncatedTagCount, total: releases.length },
+      'repo releases: some tags exceeded VARCHAR(100), truncated',
+    );
+  }
   logger.info(
-    { owner, name, count: releases.length },
+    { owner, name, count: releaseRows.length },
     'repo releases stored',
   );
 }
@@ -237,19 +269,34 @@ export async function storeRepoBranches(
   const existing = (repo.metadata ?? {}) as Record<string, unknown>;
   const merged = { ...existing, branches };
 
+  // Truncate `name` to fit VARCHAR(100). Dedupe by truncated value to
+  // defend against the rare collision case (two long branch names
+  // with the same first 100 chars) — the @@unique([repositoryId,
+  // name]) constraint would otherwise reject the whole createMany
+  // batch. Real-world examples that overflow:
+  //   - grafana/grafana: stale `dependabot/npm_and_yarn/...` branches
+  //     where the package+version path exceeds 100 chars
+  //   - microsoft/* repos: similar dependabot cruft
+  const branchRows: Prisma.RepoBranchCreateManyInput[] = [];
+  const seenNames = new Set<string>();
+  let truncatedNameCount = 0;
+  for (const b of branches) {
+    const nm = truncateForColumn(b.name, MAX_BRANCH_NAME_LEN);
+    if (nm.length < b.name.length) truncatedNameCount += 1;
+    if (seenNames.has(nm)) continue;
+    seenNames.add(nm);
+    branchRows.push({
+      repositoryId: repo.id,
+      name: nm,
+      protected: b.protected,
+      lastCommitSha: b.commit_sha,
+    });
+  }
+
   await prisma.$transaction([
     prisma.repoBranch.deleteMany({ where: { repositoryId: repo.id } }),
-    ...(branches.length > 0
-      ? [
-          prisma.repoBranch.createMany({
-            data: branches.map((b) => ({
-              repositoryId: repo.id,
-              name: b.name,
-              protected: b.protected,
-              lastCommitSha: b.commit_sha,
-            })),
-          }),
-        ]
+    ...(branchRows.length > 0
+      ? [prisma.repoBranch.createMany({ data: branchRows })]
       : []),
     prisma.repository.update({
       where: { id: repo.id },
@@ -260,8 +307,14 @@ export async function storeRepoBranches(
       },
     }),
   ]);
+  if (truncatedNameCount > 0) {
+    logger.warn(
+      { owner, name, truncatedNameCount, total: branches.length },
+      'repo branches: some names exceeded VARCHAR(100), truncated',
+    );
+  }
   logger.info(
-    { owner, name, count: branches.length },
+    { owner, name, count: branchRows.length },
     'repo branches stored',
   );
 }

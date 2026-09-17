@@ -245,6 +245,15 @@ const SCRIPT_EXCLUDE = new Set([
   // we ship a release note per-version explaining when to run them.
   'sync-prod-api-keys-plaintext.sql',
   'sync-prod-refresh-jobs.sql',
+  // M34.x — one-shot dev fixtures + diagnostic scripts accumulated during
+  // M34.x development. KEEP these in the local git repo for future
+  // re-runs while iterating on admin pages, but DO NOT ship them to the
+  // release artifact — the recipient has no use for them, and the seed
+  // would even pollute their /admin/repositories view with fake rows.
+  // User decision 2026-09-17: "测试中留着，发布到 release 肯定就不需要了".
+  'seed-100-repos.cjs',           // 50 real + 50 fake repo fixtures for /admin/repositories visibility
+  'list-disabled-users.cjs',      // one-shot diagnostic — list users with status != 0
+  'one-shot-enable-raymond.cjs',  // one-shot — re-enable raymond.xu@booming.one (admin account)
 ]);
 
 // Top-level src/app subdirs that are debug surfaces, not production routes.

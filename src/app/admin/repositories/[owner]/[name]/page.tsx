@@ -129,7 +129,7 @@ export default async function AdminRepositoryDetailPage({
  const repoIdString = repo.id.toString();
  const canonicalId = `${owner}/${name}`;
 
- const [refreshJobs, auditRows, releases, branches] = await Promise.all([
+ const [refreshJobs, auditRows, releases, branches, counts] = await Promise.all([
  prisma.refreshJob.findMany({
  where: { repositoryId: repo.id },
  orderBy: { updatedAt: 'desc' },
@@ -162,6 +162,18 @@ export default async function AdminRepositoryDetailPage({
  where: { repositoryId: repo.id },
  orderBy: { name: 'asc' },
  take: 100,
+ }),
+ // M34.x — exact counts for the status-card summary rows. The findMany
+ // results above are capped at 50/100, so showing `releases.length` /
+ // `branches.length` would lie for repos with more cached rows than
+ // the take limit. `_count` is one query, cheap on indexed children.
+ prisma.repository.findUnique({
+ where: { id: repo.id },
+ select: {
+ _count: {
+ select: { releases: true, branches: true },
+ },
+ },
  }),
  ]);
 
@@ -370,6 +382,34 @@ export default async function AdminRepositoryDetailPage({
  <div className="ghc-admin-detail-row">
  <dt>{t('createdAt')}</dt>
  <dd>{formatDateTime(repo.createdAt, userTz)}</dd>
+ </div>
+ {/* M34.x — release/branch summary rows. `latestRelease` reads from the
+ already-loaded releases array (top-1 by publishedAt desc). Counts use
+ the exact `_count` aggregation so we don't lie when a repo has more
+ cached rows than the table's take limit (50/100). */}
+ <div className="ghc-admin-detail-row">
+ <dt>{t('latestRelease')}</dt>
+ <dd>
+ {releases[0] ? (
+ <code className="ghc-admin-mono">{releases[0].tag}</code>
+ ) : (
+ <span className="ghc-admin-muted">—</span>
+ )}
+ </dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('defaultBranch')}</dt>
+ <dd>
+ <code className="ghc-admin-mono">{repo.defaultBranch ?? '—'}</code>
+ </dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('releasesCount')}</dt>
+ <dd>{counts?._count.releases ?? 0}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('branchesCount')}</dt>
+ <dd>{counts?._count.branches ?? 0}</dd>
  </div>
  </dl>
 

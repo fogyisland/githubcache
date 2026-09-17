@@ -413,3 +413,138 @@ describe('M32.7.8 — storeRepoMetadata mirrors releases/branches into child tab
     expect(rows.map((r) => r.tag)).toEqual(['v2', 'v3']);
   });
 });
+
+describe('M34.x — defensive truncation for long branch/tag names (schema VARCHAR(100))', () => {
+  // Root cause: repo_branches.name AND repo_releases.tag are both
+  // VARCHAR(100). GitHub branch and tag names have no length cap — real
+  // repositories (e.g. grafana/grafana's stale `dependabot/...` branches)
+  // exceed 100 chars. MySQL rejects the whole createMany batch when any
+  // single row overflows, which marks the refresh_job stuck-pending in
+  // the scheduler (refresh-one.ts: returns { status: 'pending' } on any
+  // unexpected error → retries forever).
+  //
+  // Schema is frozen (1.0 release, CLAUDE.md) so we can't widen the
+  // column. Fix: defensive slice to 100 chars at the write site. Lossy
+  // for the child-table `name`/`tag` field, but the full original name
+  // is preserved in `metadata.branches` / `metadata.recentReleases` JSON
+  // — readers that need the untruncated value can fall through to the
+  // JSON blob.
+
+  afterEach(async () => {
+    await prisma.repoRelease.deleteMany({
+      where: { repository: { owner: 'mirror-test' } },
+    });
+    await prisma.repoBranch.deleteMany({
+      where: { repository: { owner: 'mirror-test' } },
+    });
+    await prisma.repository.deleteMany({ where: { owner: 'mirror-test' } });
+    await prisma.refreshJob.deleteMany({ where: { owner: 'mirror-test' } });
+  });
+  afterAll(async () => {
+    await prisma.repoRelease.deleteMany({
+      where: { repository: { owner: 'mirror-test' } },
+    });
+    await prisma.repoBranch.deleteMany({
+      where: { repository: { owner: 'mirror-test' } },
+    });
+    await prisma.repository.deleteMany({ where: { owner: 'mirror-test' } });
+    await prisma.refreshJob.deleteMany({ where: { owner: 'mirror-test' } });
+    await prisma.$disconnect();
+  });
+
+  it('truncates a branch name longer than 100 chars to fit VARCHAR(100)', async () => {
+    // 132-char branch name — dependabot-style full path that overflows
+    // the 100-char VARCHAR(100) column on repo_branches.name.
+    const longName =
+      'dependabot/npm_and_yarn/frontend/some-package-with-a-really-long-name-1.2.3-alpha.4+build.5678-extra-suffix-to-push-over-100';
+    expect(longName.length).toBeGreaterThan(100);
+
+    const branches = [
+      { name: 'main', protected: true, commit_sha: 'aaaaaa' },
+      { name: longName, protected: false, commit_sha: 'bbbbbb' },
+    ];
+
+    await storeRepoMetadata({
+      owner: 'mirror-test',
+      name: 'long-branch',
+      node: { id: 1 },
+      metadata: { branches },
+      branches,
+      fetchStatus: 'ok',
+    });
+
+    const rows = await prisma.repoBranch.findMany({
+      where: { repository: { owner: 'mirror-test', name: 'long-branch' } },
+      orderBy: { name: 'asc' },
+    });
+    expect(rows).toHaveLength(2);
+    const longRow = rows.find((r) => r.lastCommitSha === 'bbbbbb');
+    expect(longRow).toBeDefined();
+    // Truncated to the first 100 chars of the original.
+    expect(longRow?.name.length).toBe(100);
+    expect(longRow?.name).toBe(longName.slice(0, 100));
+  });
+
+  it('truncates a release tag longer than 100 chars to fit VARCHAR(100)', async () => {
+    const longTag =
+      'release/2026-09-15-extended-stability-fix-with-version-suffix-1.2.3-rc.4+build.5678-extra-padding-to-cross-100';
+    expect(longTag.length).toBeGreaterThan(100);
+
+    const releases = [
+      {
+        tag_name: longTag,
+        name: 'long tag',
+        published_at: '2026-09-15T10:00:00Z',
+        html_url: 'https://github.com/m/r/releases/tag/x',
+        prerelease: true,
+        draft: false,
+        tarball_url: null,
+        zipball_url: null,
+        assets_count: 0,
+      },
+    ];
+
+    await storeRepoMetadata({
+      owner: 'mirror-test',
+      name: 'long-tag',
+      node: { id: 2 },
+      metadata: { recentReleases: releases, releaseCount: 1 },
+      releases,
+      fetchStatus: 'ok',
+    });
+
+    const rows = await prisma.repoRelease.findMany({
+      where: { repository: { owner: 'mirror-test', name: 'long-tag' } },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.tag.length).toBe(100);
+    expect(rows[0]?.tag).toBe(longTag.slice(0, 100));
+  });
+
+  it('does NOT touch the row when the long name is part of a mixed batch (other branches still stored)', async () => {
+    // Regression guard: createMany fails atomically — if one row
+    // overflows, all 20 rows in the batch are lost. The truncation
+    // fix must keep the unaffected rows (here, 'main') in the table.
+    const longName = 'x'.repeat(150);
+    const branches = [
+      { name: 'main', protected: true, commit_sha: 'aaaaaa' },
+      { name: longName, protected: false, commit_sha: 'bbbbbb' },
+    ];
+
+    await storeRepoMetadata({
+      owner: 'mirror-test',
+      name: 'mixed-batch',
+      node: { id: 3 },
+      metadata: { branches },
+      branches,
+      fetchStatus: 'ok',
+    });
+
+    const rows = await prisma.repoBranch.findMany({
+      where: { repository: { owner: 'mirror-test', name: 'mixed-batch' } },
+      orderBy: { name: 'asc' },
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.name)).toEqual(['main', longName.slice(0, 100)]);
+  });
+});
