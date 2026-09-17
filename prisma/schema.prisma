@@ -222,9 +222,12 @@ model RequestLog {
   statusCode    Int      @map("status_code")
   ip            String?  @db.VarChar(45)
   createdAt     DateTime @default(now()) @map("created_at")
+  lastError   String?   @db.Text        @map("last_error")
+  errorKind   String?   @db.VarChar(64) @map("error_kind")
 
   @@index([createdAt])
   @@index([apiKeyId, createdAt])
+  @@index([errorKind, createdAt], name: "idx_request_log_error_kind")
   @@map("request_log")
 }
 
