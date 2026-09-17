@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { lookupRepo } from '@/lib/cache/lookup';
 import { checkApiKeyHourlyLimit } from '@/lib/rate-limit/bucket';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
-import { recordRequest } from '@/lib/db/request-log';
+import { recordRequest, classifyError, ERROR_KIND } from '@/lib/db/request-log';
 import { prisma } from '@/lib/db/client';
 import { env } from '@/lib/config/env';
 import { apiError } from '@/lib/api/errors';
@@ -55,6 +55,8 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
       cacheHit: false,
       durationMs: Date.now() - start,
       statusCode: 429,
+      errorKind: classifyError(null, 429),
+      lastError: 'API key rate limit exceeded',
       ...(ip !== null ? { ip } : {}),
     }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
     return apiError(
@@ -87,6 +89,8 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
       cacheHit: false,
       durationMs: Date.now() - start,
       statusCode: 404,
+      errorKind: classifyError(null, 404),
+      lastError: result.error,
       ...(ip !== null ? { ip } : {}),
     }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
     return NextResponse.json(
@@ -136,6 +140,8 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
       cacheHit: false,
       durationMs: Date.now() - start,
       statusCode: 503,
+      errorKind: classifyError(null, 503),
+      lastError: result.error,
       ...(ip !== null ? { ip } : {}),
     }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
     return NextResponse.json(
