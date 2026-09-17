@@ -417,6 +417,9 @@ Optional (all have sensible defaults in \`src/lib/config/env.ts\`):
   - \`SCHEDULER_*_SWEEP_HOURS\`  per-facet cadence (M27.5)
   - \`BACKUP_DIR\`, \`BACKUP_KEEP_N\`  (M17)
   - \`EMAIL_DAILY_REPORT_INTERVAL_MS\`, etc.  (M25)
+  - \`PRUNE_GITHUB_REQUEST_EVENTS_INTERVAL_MS\`  default 3600000 (1 hour) — cron cadence for the github_request_events prune (M32.7.6)
+  - \`PRUNE_REQUEST_LOG_INTERVAL_MS\`  default 3600000 (1 hour) — cron cadence for the request_log error-row prune (M35)
+  - \`REQUEST_LOG_RETENTION_DAYS\`  default 7 — error rows older than this are pruned hourly (M35)
   - See \`/docs/deployment\` for the full env-var table.
 
 ## What this release contains
@@ -434,6 +437,16 @@ ${scriptFiles.map((s) => `    - \`${s}\``).join('\n')}
   - \`.git/\`, \`.next/\`, \`node_modules/\` — deploy step rebuilds these
   - \`tests/\`, \`docs/\`, \`.superpowers/\` — dev-only, not needed to run
   - \`.env\` — secrets must be provisioned separately per environment
+
+## Changelog
+
+### M35 (2026-09-17) — Ingestion Diagnostic Center
+
+  - New admin page: \`/admin/ingestion-report\` (Operations group, admin-only) — 4 KPI cards + 4 charts (success/failure trend, top failure causes, GitHub upstream status, per-facet pull volume) + paginated failed-jobs table over the last 7 days.
+  - Schema: \`request_log\` gains \`last_error TEXT\` + \`error_kind VARCHAR(64)\` + supporting index. Migration \`20260917121200_add_request_log_error\` must be applied via \`npx prisma migrate deploy\`.
+  - Cache writes (\`src/lib/cache/write.ts\`), refresh jobs (\`src/lib/jobs/refresh-one.ts\`), and \`/api/v1/repos/{owner}/{name}\` failure paths now record \`error_kind\` + \`last_error\` on every 4xx/5xx.
+  - New \`pruneRequestLog(retentionDays)\` cron wrapper + \`setInterval\` (00:15..00:19 UTC window, 15 min after the existing github_request_events prune) — bounds error-row growth at 7 days by default.
+  - No new env vars required to enable — both have defaults.
 
 ## Post-deploy admin actions
 
