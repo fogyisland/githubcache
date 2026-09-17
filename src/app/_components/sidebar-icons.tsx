@@ -160,6 +160,13 @@ const PATHS = {
       <rect x="3" y="3" width="18" height="18" rx="2" />
     </>
   ),
+  // About — info circle (matches the original About dialog trigger icon).
+  about: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4M12 8h.01" />
+    </>
+  ),
 } as const;
 
 export type SidebarIconName = keyof typeof PATHS;

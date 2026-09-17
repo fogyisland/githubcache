@@ -133,7 +133,8 @@
         "insights": "Insights",
         "email": "Email",
         "email-log": "Email log",
-        "import": "Import"
+        "import": "Import",
+        "about": "About"
       },
       "groups": {
         "overview": {
@@ -155,13 +156,6 @@
       "groupToggle": {
         "collapse": "Collapse {group}",
         "expand": "Expand {group}"
-      },
-      "about": {
-        "triggerLabel": "About this app",
-        "title": "About githubcache",
-        "repoLabel": "GitHub repository",
-        "authorLabel": "Author",
-        "close": "Close"
       },
       "statusbar": {
         "db": "DB",
@@ -1163,6 +1157,19 @@
       "resultsStats": "{table}: inserted {inserted}, skipped {skipped}, failed {failed}",
       "inProgress": "Import already running, please wait.",
       "noTablesSelected": "Pick at least one table."
+    },
+    "about": {
+      "title": "About",
+      "description": "Project metadata, author, and source repository.",
+      "breadcrumb": {
+        "admin": "Admin",
+        "about": "About"
+      },
+      "projectContentLabel": "Project",
+      "projectContent": "githubcache — a Node.js + Next.js 14 service that caches GitHub repository metadata behind a public query API, with a multi-token pool, background refresh scheduler, and cookie-session admin panel. Single-machine deploy, MySQL backend.",
+      "authorLabel": "Author",
+      "repoLabel": "GitHub repository",
+      "versionLabel": "Version"
     },
     "database": {
       "title": "Database",

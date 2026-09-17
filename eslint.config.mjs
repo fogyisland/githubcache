@@ -58,6 +58,7 @@ const config = [
       'release/**',
       'coverage/**',
       '.superpowers/**',
+      '.claude/**',
       'next-env.d.ts',
       // Generated / checkout scratch — not source.
       '**/*.d.ts',

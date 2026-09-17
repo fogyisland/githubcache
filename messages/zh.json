@@ -133,7 +133,8 @@
         "insights": "内容洞察",
         "email": "邮件",
         "email-log": "邮件日志",
-        "import": "导入"
+        "import": "导入",
+        "about": "关于"
       },
       "groups": {
         "overview": {
@@ -155,13 +156,6 @@
       "groupToggle": {
         "collapse": "折叠 {group}",
         "expand": "展开 {group}"
-      },
-      "about": {
-        "triggerLabel": "关于本系统",
-        "title": "关于 githubcache",
-        "repoLabel": "GitHub 仓库",
-        "authorLabel": "作者",
-        "close": "关闭"
       },
       "statusbar": {
         "db": "数据库",
@@ -1163,6 +1157,19 @@
       "resultsStats": "{table}:插入 {inserted},跳过 {skipped},失败 {failed}",
       "inProgress": "已有导入在运行,请稍候。",
       "noTablesSelected": "请至少选一张表。"
+    },
+    "about": {
+      "title": "关于",
+      "description": "项目元信息、作者与源代码仓库。",
+      "breadcrumb": {
+        "admin": "管理",
+        "about": "关于"
+      },
+      "projectContentLabel": "项目",
+      "projectContent": "githubcache — 一个 Node.js + Next.js 14 服务,缓存 GitHub 仓库元数据并对外提供查询接口,包含多 token 池、后台刷新调度器与 cookie-session 管理面板。单机部署,MySQL 后端。",
+      "authorLabel": "作者",
+      "repoLabel": "GitHub 仓库",
+      "versionLabel": "版本"
     },
     "database": {
       "title": "数据库",

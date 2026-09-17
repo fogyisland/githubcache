@@ -21,12 +21,12 @@ vi.mock('next-intl/server', () => ({
 import { loadPaletteData } from '@/lib/admin/palette-loader';
 
 describe('palette-loader — sections (M30.9 F1, M32.7.7-b)', () => {
-  it('admin sees all 19 sections (18 + M32.7.7-b import)', async () => {
+  it('admin sees all 20 sections (18 + M32.7.7-b import + about)', async () => {
     const data: PaletteData = await loadPaletteData('admin');
-    expect(data.sections).toHaveLength(19);
+    expect(data.sections).toHaveLength(20);
     const slugs = data.sections.map((s) => s.slug).sort();
     expect(slugs).toEqual([
-      'api-keys', 'api-settings', 'audit', 'dashboard',
+      'about', 'api-keys', 'api-settings', 'audit', 'dashboard',
       'database', 'email', 'email-log', 'github-tokens',
       'import', 'ingestion', 'insights', 'providers', 'queries',
       'queue', 'refresh', 'reports', 'repositories',
@@ -34,16 +34,17 @@ describe('palette-loader — sections (M30.9 F1, M32.7.7-b)', () => {
     ]);
   });
 
-  it('operator sees only operator-visible sections (6 total)', async () => {
-    // palette-loader applies per-section `roles` only — `reports` and
-    // `queries` are inside the admin-only `system` sidebar group but
+  it('operator sees only operator-visible sections (7 total)', async () => {
+    // palette-loader applies per-section `roles` only — `reports`,
+    // `queries`, and `about` are inside admin-only sidebar groups but
     // their section-level `roles` include 'operator', so they appear
     // in the palette. This matches existing M30 design: sidebar is
-    // group-gated (4 sections), palette is section-level (6 sections).
+    // group-gated, palette is section-level. `about` is operator-visible
+    // because it's a read-only public-facing info page (M32.7.7-c).
     const data: PaletteData = await loadPaletteData('operator');
     const slugs = data.sections.map((s) => s.slug).sort();
     expect(slugs).toEqual([
-      'api-keys', 'dashboard', 'github-tokens', 'queries', 'reports', 'repositories',
+      'about', 'api-keys', 'dashboard', 'github-tokens', 'queries', 'reports', 'repositories',
     ]);
   });
 
