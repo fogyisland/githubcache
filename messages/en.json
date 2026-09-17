@@ -1037,6 +1037,42 @@
         }
       }
     },
+    "ingestion-report": {
+      "title": "Ingestion report",
+      "description": "Scheduler health, GitHub upstream status, and failed jobs over time.",
+      "breadcrumb": {
+        "admin": "Admin",
+        "page": "Ingestion report"
+      },
+      "window": {
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days"
+      },
+      "kpi": {
+        "jobsDone": "Jobs completed",
+        "jobsFailed": "Jobs failed",
+        "queries5xx": "Our 5xx",
+        "github5xx": "GitHub 5xx"
+      },
+      "charts": {
+        "successFailure": "Success vs failure trend",
+        "failureCauses": "Top failure causes",
+        "githubStatus": "GitHub upstream status",
+        "facetPull": "Per-facet pull volume",
+        "empty": "No data in this window."
+      },
+      "failedJobs": {
+        "heading": "Failed jobs",
+        "table": {
+          "owner": "Owner",
+          "name": "Name",
+          "attempts": "Attempts",
+          "lastError": "Last error",
+          "updatedAt": "Updated"
+        },
+        "empty": "No failed jobs in this window."
+      }
+    },
     "providers": {
       "title": "Providers",
       "description": "Declare JSON-driven data sources. Each provider extracts GitHub owner/name pairs and queues them as refresh jobs.",

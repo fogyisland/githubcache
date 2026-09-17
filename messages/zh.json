@@ -1037,6 +1037,42 @@
         }
       }
     },
+    "ingestion-report": {
+      "title": "入库报告",
+      "description": "调度器健康度、GitHub 上游状态以及随时间变化失败任务。",
+      "breadcrumb": {
+        "admin": "管理员",
+        "page": "入库报告"
+      },
+      "window": {
+        "24h": "最近 24 小时",
+        "7d": "最近 7 天"
+      },
+      "kpi": {
+        "jobsDone": "完成任务数",
+        "jobsFailed": "失败任务数",
+        "queries5xx": "本服务 5xx",
+        "github5xx": "GitHub 5xx"
+      },
+      "charts": {
+        "successFailure": "成功 vs 失败趋势",
+        "failureCauses": "主要失败原因",
+        "githubStatus": "GitHub 上游状态",
+        "facetPull": "各数据维度拉取量",
+        "empty": "此时间窗口内无数据。"
+      },
+      "failedJobs": {
+        "heading": "失败任务",
+        "table": {
+          "owner": "仓库主",
+          "name": "仓库名",
+          "attempts": "尝试次数",
+          "lastError": "最后错误",
+          "updatedAt": "更新时间"
+        },
+        "empty": "此时间窗口内无失败任务。"
+      }
+    },
     "providers": {
       "title": "数据源",
       "description": "声明 JSON 数据来源。每个数据源解析出 GitHub owner/name 列表并加入刷新队列。",
