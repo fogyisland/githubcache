@@ -494,6 +494,13 @@
         "auditHeading": "Audit log",
         "auditEmpty": "No audit entries for this repo",
         "refreshNow": "Re-fetch now",
+        "releasesHeading": "Releases",
+        "releasesEmpty": "No releases cached — re-fetch to populate.",
+        "branchesHeading": "Branches",
+        "branchesEmpty": "No branches cached — re-fetch to populate.",
+        "flagPrerelease": "pre-release",
+        "flagDraft": "draft",
+        "flagProtected": "protected",
         "column": {
           "when": "When",
           "status": "Status",
@@ -502,7 +509,14 @@
           "error": "Error",
           "action": "Action",
           "actor": "Actor",
-          "ip": "IP"
+          "ip": "IP",
+          "tag": "Tag",
+          "releaseName": "Name",
+          "publishedAt": "Published",
+          "flags": "Flags",
+          "branchName": "Branch",
+          "protected": "Protection",
+          "lastCommitSha": "Last commit"
         }
       }
     },

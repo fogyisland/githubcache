@@ -40,6 +40,22 @@ interface AuditRow {
  metadata: unknown;
 }
 
+interface ReleaseRow {
+ id: bigint;
+ tag: string;
+ name: string | null;
+ publishedAt: Date;
+ prerelease: boolean;
+ draft: boolean;
+}
+
+interface BranchRow {
+ id: bigint;
+ name: string;
+ protected: boolean;
+ lastCommitSha: string | null;
+}
+
 const FETCH_STATUS_VARIANT: Record<FetchStatus, AdminChipVariant> = {
  ok: 'ok',
  not_found: 'warn',
@@ -113,7 +129,7 @@ export default async function AdminRepositoryDetailPage({
  const repoIdString = repo.id.toString();
  const canonicalId = `${owner}/${name}`;
 
- const [refreshJobs, auditRows] = await Promise.all([
+ const [refreshJobs, auditRows, releases, branches] = await Promise.all([
  prisma.refreshJob.findMany({
  where: { repositoryId: repo.id },
  orderBy: { updatedAt: 'desc' },
@@ -128,6 +144,24 @@ export default async function AdminRepositoryDetailPage({
  },
  orderBy: { createdAt: 'desc' },
  take: AUDIT_PAGE_SIZE,
+ }),
+ // M32.7.8 closed the write-side gap: storeRepoMetadata mirrors
+ // fetched releases into the `repo_releases` child table, but the
+ // admin detail page never read from it. Show top 50 (most-recent
+ // first) so operators can verify what GitHub returned on the last
+ // refresh.
+ prisma.repoRelease.findMany({
+ where: { repositoryId: repo.id },
+ orderBy: { publishedAt: 'desc' },
+ take: 50,
+ }),
+ // Branches are unbounded in count in the wild (hundreds for
+ // monorepos), so we cap at 100 and show "..." visually via count.
+ // Order alphabetically so the default branch is findable.
+ prisma.repoBranch.findMany({
+ where: { repositoryId: repo.id },
+ orderBy: { name: 'asc' },
+ take: 100,
  }),
  ]);
 
@@ -219,6 +253,74 @@ export default async function AdminRepositoryDetailPage({
  <code className="ghc-admin-mono">
  {JSON.stringify(r.metadata)}
  </code>
+ ),
+ },
+ ];
+
+ // M32.7.8 mirror child tables — the cache write path now persists
+ // releases and branches here, but this detail page never read them.
+ // Columns are kept minimal (operator-facing card view, no actions).
+ const releaseColumns: AdminColumn<ReleaseRow>[] = [
+ {
+ key: 'tag',
+ header: t('column.tag'),
+ render: (r) => (
+ <code className="ghc-admin-mono">{r.tag}</code>
+ ),
+ },
+ {
+ key: 'name',
+ header: t('column.releaseName'),
+ render: (r) => r.name ?? '—',
+ },
+ {
+ key: 'publishedAt',
+ header: t('column.publishedAt'),
+ render: (r) => formatDateTime(r.publishedAt, userTz),
+ },
+ {
+ key: 'flags',
+ header: t('column.flags'),
+ render: (r) => {
+ if (!r.prerelease && !r.draft) return '—';
+ const flags: string[] = [];
+ if (r.prerelease) flags.push(t('flagPrerelease'));
+ if (r.draft) flags.push(t('flagDraft'));
+ return (
+ <AdminStatusChip variant="warn">{flags.join(' · ')}</AdminStatusChip>
+ );
+ },
+ },
+ ];
+
+ const branchColumns: AdminColumn<BranchRow>[] = [
+ {
+ key: 'name',
+ header: t('column.branchName'),
+ render: (b) => (
+ <code className="ghc-admin-mono">{b.name}</code>
+ ),
+ },
+ {
+ key: 'protected',
+ header: t('column.protected'),
+ render: (b) =>
+ b.protected ? (
+ <AdminStatusChip variant="warn">{t('flagProtected')}</AdminStatusChip>
+ ) : (
+ '—'
+ ),
+ },
+ {
+ key: 'lastCommitSha',
+ header: t('column.lastCommitSha'),
+ render: (b) =>
+ b.lastCommitSha ? (
+ <code className="ghc-admin-mono">
+ {b.lastCommitSha.slice(0, 12)}
+ </code>
+ ) : (
+ '—'
  ),
  },
  ];
@@ -319,6 +421,32 @@ export default async function AdminRepositoryDetailPage({
  rows={auditRows}
  emptyTitle={t('auditEmpty')}
  ariaLabel={t('auditHeading')}
+ />
+ </section>
+
+ <section>
+ <h2 className="ghc-admin-section-title">
+ {t('releasesHeading')}{' '}
+ <span className="ghc-admin-section-count">({releases.length})</span>
+ </h2>
+ <AdminTable<ReleaseRow>
+ columns={releaseColumns}
+ rows={releases}
+ emptyTitle={t('releasesEmpty')}
+ ariaLabel={t('releasesHeading')}
+ />
+ </section>
+
+ <section>
+ <h2 className="ghc-admin-section-title">
+ {t('branchesHeading')}{' '}
+ <span className="ghc-admin-section-count">({branches.length})</span>
+ </h2>
+ <AdminTable<BranchRow>
+ columns={branchColumns}
+ rows={branches}
+ emptyTitle={t('branchesEmpty')}
+ ariaLabel={t('branchesHeading')}
  />
  </section>
  </div>

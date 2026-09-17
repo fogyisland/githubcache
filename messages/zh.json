@@ -494,6 +494,13 @@
         "auditHeading": "审计记录",
         "auditEmpty": "暂无该仓库的审计记录",
         "refreshNow": "立即重新拉取",
+        "releasesHeading": "发布版本",
+        "releasesEmpty": "暂未缓存版本——重新拉取以填充。",
+        "branchesHeading": "分支",
+        "branchesEmpty": "暂未缓存分支——重新拉取以填充。",
+        "flagPrerelease": "预发布",
+        "flagDraft": "草稿",
+        "flagProtected": "受保护",
         "column": {
           "when": "时间",
           "status": "状态",
@@ -502,7 +509,14 @@
           "error": "错误",
           "action": "操作",
           "actor": "操作人",
-          "ip": "IP"
+          "ip": "IP",
+          "tag": "标签",
+          "releaseName": "名称",
+          "publishedAt": "发布时间",
+          "flags": "标记",
+          "branchName": "分支名",
+          "protected": "保护",
+          "lastCommitSha": "最新提交"
         }
       }
     },
