@@ -114,4 +114,52 @@ describe('release.ts path-aware excludes (M32.7.5 + M32.7.6)', () => {
       && (src.match(/parts\.join\([^)]+\)\s*===\s*['"`\/]scripts['"`\/]/m) !== null);
     expect(scriptsMigration, 'expected a path-aware exclusion for scripts/migrations/').toBe(true);
   });
+
+  it('declares `docs` in BOTH EXCLUDE_DIRS and ROOT_ONLY_EXCLUDE_DIRS (M34.x)', () => {
+    // Background: `docs/` at the repo root holds dev-only runbooks
+    // (admin-data-fetch.md, runbook.md) and superpowers {specs,plans}.
+    // `src/app/docs/` is the public /docs site that MUST ship — a
+    // global `docs` exclude would silently strip it (same shape as the
+    // M32.7.5 test-route regression).
+    //
+    // Fix: `docs` lives in ROOT_ONLY_EXCLUDE_DIRS for the path-aware
+    // carve-out, AND it must also be in EXCLUDE_DIRS so that the
+    // shouldExclude() short-circuit on line 278 actually fires:
+    //
+    //   if (EXCLUDE_DIRS.has(name) && ROOT_ONLY_EXCLUDE_DIRS.has(name)
+    //       && parts.length === 0) return true;
+    //
+    // Regression caught here: docs was added to ROOT_ONLY but not
+    // EXCLUDE_DIRS, so the root-level docs/ tree leaked into the
+    // release artifact (462 files instead of the expected ~410).
+    const src = readReleaseSource();
+
+    const rootOnlyMatch = src.match(
+      /const ROOT_ONLY_EXCLUDE_DIRS\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
+    );
+    expect(rootOnlyMatch, 'ROOT_ONLY_EXCLUDE_DIRS literal not found').toBeTruthy();
+    expect(rootOnlyMatch![1]).toMatch(/['"]docs['"]/);
+
+    const excludeMatch = src.match(
+      /const EXCLUDE_DIRS\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
+    );
+    expect(excludeMatch, 'EXCLUDE_DIRS literal not found').toBeTruthy();
+    expect(excludeMatch![1]).toMatch(/['"]docs['"]/);
+  });
+
+  it('declares `patches` in EXCLUDE_DIRS (M34.x)', () => {
+    // Background: `patches/` at the repo root holds a next 15.5.25
+    // hot-reloader .patch file, but package.json has no `patches:`
+    // field and no postinstall hook runs patch-package. So the patch is
+    // orphan — adding it to the artifact just confuses the recipient
+    // ("what do I do with this file?"). `patches/` is safe to exclude
+    // at any depth (no `src/.../patches/` collision exists).
+    const src = readReleaseSource();
+
+    const excludeMatch = src.match(
+      /const EXCLUDE_DIRS\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
+    );
+    expect(excludeMatch, 'EXCLUDE_DIRS literal not found').toBeTruthy();
+    expect(excludeMatch![1]).toMatch(/['"]patches['"]/);
+  });
 });

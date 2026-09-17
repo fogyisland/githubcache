@@ -99,6 +99,17 @@ const EXCLUDE_DIRS = new Set([
                  // backfill helpers in scripts/migrations/ are excluded via a
                  // path-aware rule in shouldExclude().
   'test-ignore-schema',
+  // M34.x — orphan patch dir; package.json has no `patches:` field and no
+  // postinstall hook runs patch-package, so these .patch files are dead
+  // weight in the artifact and would only confuse the recipient.
+  'patches',
+  // M34.x — fix for ROOT_ONLY_EXCLUDE_DIRS regression: `docs` was only in
+  // ROOT_ONLY_EXCLUDE_DIRS, never added to EXCLUDE_DIRS, so shouldExclude()
+  // line 278's `EXCLUDE_DIRS.has(name) && ROOT_ONLY_EXCLUDE_DIRS.has(name)`
+  // never fired and the whole `docs/` tree leaked into the artifact
+  // (admin-data-fetch.md, runbook.md, docs/superpowers/{specs,plans}/).
+  // The companion rule for ROOT_ONLY_EXCLUDE_DIRS now fires correctly.
+  'docs',
 ]);
 
 // M32.7.1 — Dirs in EXCLUDE_DIRS that share names with legitimate src/
