@@ -162,4 +162,25 @@ describe('release.ts path-aware excludes (M32.7.5 + M32.7.6)', () => {
     expect(excludeMatch, 'EXCLUDE_DIRS literal not found').toBeTruthy();
     expect(excludeMatch![1]).toMatch(/['"]patches['"]/);
   });
+
+  it('declares `.gitignore` and `CLAUDE.md` in EXCLUDE_FILES (M34.x)', () => {
+    // Background: these are dev-only reference files that have no
+    // meaning for the recipient running the app in production:
+    //
+    //   .gitignore — lists node_modules/, .next/, release/, etc. (git
+    //                behaviour). The recipient never runs `git` on the
+    //                artifact.
+    //   CLAUDE.md  — explicitly addresses Claude Code ("Guidance for
+    //                Claude Code and other AI assistants"). The
+    //                recipient is not an AI assistant; shipping it is
+    //                confusing and leaks project-private decisions.
+    const src = readReleaseSource();
+
+    const excludeFilesMatch = src.match(
+      /const EXCLUDE_FILES\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
+    );
+    expect(excludeFilesMatch, 'EXCLUDE_FILES literal not found').toBeTruthy();
+    expect(excludeFilesMatch![1]).toMatch(/['"]\.gitignore['"]/);
+    expect(excludeFilesMatch![1]).toMatch(/['"]CLAUDE\.md['"]/);
+  });
 });

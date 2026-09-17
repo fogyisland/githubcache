@@ -156,6 +156,18 @@ const EXCLUDE_FILES = new Set([
   '.env.tmp',
   'tsconfig.tsbuildinfo',
   'verify.ts',
+  // M34.x — dev-only reference files. The recipient runs the app, they
+  // don't need to know how to build/test it locally or read the AI
+  // assistant's project guide.
+  //   .gitignore — git behaviour (lists node_modules/, .next/, release/
+  //                etc). Means nothing to an operator who's just running
+  //                `npm ci --omit=dev && npm run start:server`.
+  //   CLAUDE.md  — explicitly addresses Claude Code ("Guidance for Claude
+  //                Code and other AI assistants"). Shipping it to a
+  //                recipient who is not an AI assistant is at best
+  //                confusing and at worst leaks project-private decisions.
+  '.gitignore',
+  'CLAUDE.md',
 ]);
 
 const EXCLUDE_GLOBS_RE = [
