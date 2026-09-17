@@ -6,6 +6,7 @@ import { runWorkerTick } from '@/lib/webhooks/worker';
 import { runDailyReportTick } from './cron-daily-report';
 import { runWeeklyReportTick } from './cron-weekly-report';
 import { runPruneGithubEventsTick } from './cron-prune-events';
+import { runPruneRequestLogTick } from './cron-prune-request-log';
 import {
   pauseRefreshTick,
   resumeRefreshTick,
@@ -139,6 +140,15 @@ export function startScheduler(): SchedulerHandle {
   }, env.PRUNE_GITHUB_REQUEST_EVENTS_INTERVAL_MS);
   pruneEventsInterval.unref?.();
 
+  // M35 — prune request_log error rows older than 7 days. 00:15..00:19
+  // UTC window (15min after github_request_events prune).
+  const pruneRequestLogInterval = setInterval(() => {
+    runPruneRequestLogTick().catch((e: unknown) => {
+      logger.error({ err: e }, 'prune request_log tick failed');
+    });
+  }, env.PRUNE_REQUEST_LOG_INTERVAL_MS);
+  pruneRequestLogInterval.unref?.();
+
   // Don't keep the process alive solely for these timers (in case Next.js exits)
   sweepIntervals.forEach((i) => i.unref?.());
   webhookWorkerInterval.unref?.();
@@ -166,6 +176,7 @@ export function startScheduler(): SchedulerHandle {
       clearInterval(dailyReportInterval);
       clearInterval(weeklyReportInterval);
       clearInterval(pruneEventsInterval);
+      clearInterval(pruneRequestLogInterval);
       activeHandle = null;
       logger.info('scheduler stopped');
     },

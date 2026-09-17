@@ -118,6 +118,10 @@ const schema = z.object({
   // prune. Fires at 00:05..00:09 UTC. Default 5min = 1 hit/day in
   // the window. Set higher for less DB chatter (10min still safe).
   PRUNE_GITHUB_REQUEST_EVENTS_INTERVAL_MS: z.coerce.number().int().positive().default(5 * 60_000),
+  // M35 — Cron cadence for the request_log error-row prune.
+  // Fires every hour by default. 7-day retention per spec.
+  PRUNE_REQUEST_LOG_INTERVAL_MS: z.coerce.number().int().positive().default(60 * 60_000),
+  REQUEST_LOG_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
   // M25 — Optional override for the SMTP_FROM header. Used by the
   // "send test" button so admins can verify a specific sender identity.
   EMAIL_FROM_DEFAULT: z.string().email().optional(),

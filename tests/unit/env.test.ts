@@ -94,3 +94,25 @@ describe('env loader', () => {
     expect(env.TOKEN_AUTO_DISABLE_THRESHOLD).toBe(0);
   });
 });
+
+describe('M35 env vars', () => {
+  beforeEach(async () => {
+    // Clear only the M35 vars so we don't disturb the other tests'
+    // DATABASE_URL requirement.
+    delete process.env.PRUNE_REQUEST_LOG_INTERVAL_MS;
+    delete process.env.REQUEST_LOG_RETENTION_DAYS;
+    vi.resetModules();
+  });
+
+  it('PRUNE_REQUEST_LOG_INTERVAL_MS defaults to 1h', async () => {
+    process.env.DATABASE_URL = 'mysql://u:p@localhost:3306/db';
+    const { env } = await import('@/lib/config/env');
+    expect(env.PRUNE_REQUEST_LOG_INTERVAL_MS).toBe(60 * 60_000);
+  });
+
+  it('REQUEST_LOG_RETENTION_DAYS defaults to 7', async () => {
+    process.env.DATABASE_URL = 'mysql://u:p@localhost:3306/db';
+    const { env } = await import('@/lib/config/env');
+    expect(env.REQUEST_LOG_RETENTION_DAYS).toBe(7);
+  });
+});
