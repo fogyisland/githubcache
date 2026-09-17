@@ -36,6 +36,12 @@ import { enforceProductionNodeEnv } from './lib/bootstrap-node-env.js';
 // BEFORE zod reads it, so a non-default port from argv wins over
 // .env / DEFAULT_DEV_PORT. Pure — see src/lib/bootstrap-argv-port.ts.
 import { applyPortFromArgv } from './lib/bootstrap-argv-port.js';
+// M35.diag — dotenv loads .env into process.env BEFORE any module reads
+// env.X. Without this, env.ts falls back to schema defaults (TICK=60s,
+// BATCH=10) regardless of what's in .env. The Next CLI does this
+// implicitly when invoked as `next start`, but `tsx src/bootstrap.ts`
+// bypasses Next's bootstrap, so we must do it here.
+import 'dotenv/config';
 
 const env = process.env as Record<string, string | undefined>;
 applyPortFromArgv(process.argv, env);
