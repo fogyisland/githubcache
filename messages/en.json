@@ -134,7 +134,8 @@
         "email": "Email",
         "email-log": "Email log",
         "import": "Import",
-        "about": "About"
+        "about": "About",
+        "ingestion-report": "Ingestion report"
       },
       "groups": {
         "overview": {

@@ -134,7 +134,8 @@
         "email": "邮件",
         "email-log": "邮件日志",
         "import": "导入",
-        "about": "关于"
+        "about": "关于",
+        "ingestion-report": "入库报告"
       },
       "groups": {
         "overview": {

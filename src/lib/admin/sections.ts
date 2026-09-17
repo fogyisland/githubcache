@@ -20,7 +20,8 @@ export type AdminSectionSlug =
   | 'email'
   | 'email-log'
   | 'import'
-  | 'about';
+  | 'about'
+  | 'ingestion-report';
 
 /** Static metadata — `title` lives in messages, not here, so it can translate. */
 export interface AdminSection {
@@ -71,6 +72,10 @@ export const ADMIN_SECTIONS: Record<AdminSectionSlug, AdminSection> = {
   // About page — project metadata, author, GitHub repo URL.
   // Admin + operator because it's a read-only public-facing info page.
   about:           { slug: 'about',           icon: 'about',           href: '/admin/about',        roles: ['admin', 'operator'] },
+  // M35 — Ingestion report page (KPIs + 4 charts + failed-jobs table).
+  // Admin-only because it surfaces GitHub upstream error patterns and
+  // the operator role shouldn't need that level of system diagnostic.
+  'ingestion-report': { slug: 'ingestion-report', icon: 'ingestion', href: '/admin/ingestion-report', roles: ['admin'] },
 };
 
 export type AdminGroupSlug = 'overview' | 'access' | 'data' | 'operations' | 'system';
@@ -97,7 +102,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   { slug: 'overview',   slugs: ['dashboard', 'about'],                                  roles: ['admin', 'operator'] },
   { slug: 'access',     slugs: ['users', 'api-keys', 'github-tokens'],               roles: ['admin', 'operator'] },
   { slug: 'data',       slugs: ['repositories', 'ingestion', 'providers'],           roles: ['admin', 'operator'] },
-  { slug: 'operations', slugs: ['refresh', 'queue', 'webhooks', 'audit', 'import'],    roles: ['admin'] },
+  { slug: 'operations', slugs: ['refresh', 'queue', 'webhooks', 'audit', 'import', 'ingestion-report'],    roles: ['admin'] },
   { slug: 'system',     slugs: ['database', 'api-settings', 'insights', 'email', 'email-log', 'reports', 'queries'], roles: ['admin'] },
 ];
 
