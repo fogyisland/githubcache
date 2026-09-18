@@ -453,6 +453,16 @@
       "title": "已入库节点",
       "description": "通过入库数据源或直接查询拉入缓存的仓库。",
       "auditNote": "此处列出的均为 GitHub 拉取成功的仓库。失败的查询会写入审计日志，搜索 `repo_forbidden` 或 `refresh.failed_review` 即可定位。",
+      "summary": {
+        "totalLabel": "总节点数",
+        "totalHint": "{count, plural, =0 {暂无入库节点} other {全库共 # 条记录}}",
+        "ingested24hLabel": "24h 入库",
+        "ingested24hHint": "{count, plural, =0 {近 24h 没有新仓库入库} other {近 24h 入库 # 条}}",
+        "updated24hLabel": "24h 更新",
+        "updated24hHint": "{count, plural, =0 {近 24h 没有成功刷新} other {近 24h 成功刷新 # 条}}",
+        "failed24hLabel": "24h 失败",
+        "failed24hHint": "{count, plural, =0 {近 24h 没有失败记录} other {近 24h 失败 # 条}}"
+      },
       "breadcrumbAdmin": "管理",
       "breadcrumbRepositories": "已入库节点",
       "status": {
@@ -470,6 +480,7 @@
           "name": "名称",
           "status": "状态",
           "lastFetched": "最后获取",
+          "nextRefresh": "下次刷新",
           "error": "错误"
         },
         "empty": {
@@ -1485,6 +1496,11 @@
           "label": "Token 自动禁用阈值",
           "hint": "连续 429 多少次后自动禁用某个 GitHub PAT。设为 0 关闭。"
         },
+        "GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS": {
+          "label": "Token 健康检查间隔",
+          "hint": "多久探测一次 GitHub /rate_limit 获取真实配额。默认 30 分钟。",
+          "unit": "毫秒"
+        },
         "PUBLIC_LOOKUP_RATE_PER_MIN": {
           "label": "单 IP 速率（公共查询）",
           "hint": "未鉴权查询接口每分钟每 IP 允许的请求数。",
@@ -1513,7 +1529,9 @@
         "cancel": "取消",
         "submitting": "重启中…",
         "submitted": "重启指令已发出。几秒钟后服务将恢复。"
-      }
+      },
+      "default": "默认：{value}",
+      "modified": "已修改"
     }
   },
   "insights": {

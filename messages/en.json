@@ -453,6 +453,16 @@
       "title": "Imported nodes",
       "description": "Repositories pulled into the cache from ingestion providers or direct lookups.",
       "auditNote": "Rows here represent repositories with successful GitHub fetches. Failed lookups are recorded in the audit log under `repo_forbidden` or `refresh.failed_review`.",
+      "summary": {
+        "totalLabel": "Total nodes",
+        "totalHint": "{count, plural, =0 {No nodes cached yet} one {# row on this page across the whole cache} other {# rows across the whole cache}}",
+        "ingested24hLabel": "Ingested (24h)",
+        "ingested24hHint": "{count, plural, =0 {No new repos ingested in the last 24h} one {# new repo in the last 24h} other {# new repos in the last 24h}}",
+        "updated24hLabel": "Updated (24h)",
+        "updated24hHint": "{count, plural, =0 {No successful refreshes in the last 24h} one {# successful refresh in the last 24h} other {# successful refreshes in the last 24h}}",
+        "failed24hLabel": "Failed (24h)",
+        "failed24hHint": "{count, plural, =0 {No failed lookups in the last 24h} one {# failed lookup in the last 24h} other {# failed lookups in the last 24h}}"
+      },
       "breadcrumbAdmin": "Admin",
       "breadcrumbRepositories": "Imported nodes",
       "status": {
@@ -470,6 +480,7 @@
           "name": "Name",
           "status": "Status",
           "lastFetched": "Last fetched",
+          "nextRefresh": "Next refresh",
           "error": "Error"
         },
         "empty": {
@@ -1485,6 +1496,11 @@
           "label": "Token auto-disable threshold",
           "hint": "Consecutive 429s before a GitHub PAT is auto-disabled. Set to 0 to disable."
         },
+        "GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS": {
+          "label": "Token health check interval",
+          "hint": "How often to probe GitHub /rate_limit for real quota. Default 30min.",
+          "unit": "ms"
+        },
         "PUBLIC_LOOKUP_RATE_PER_MIN": {
           "label": "Per-IP rate (public lookup)",
           "hint": "Per-IP requests per minute against the unauthenticated lookup path.",
@@ -1513,7 +1529,9 @@
         "cancel": "Cancel",
         "submitting": "Restarting…",
         "submitted": "Restart initiated. The server will be back in a few seconds."
-      }
+      },
+      "default": "Default: {value}",
+      "modified": "modified"
     }
   },
   "insights": {

@@ -5,6 +5,7 @@ import { useActionState } from 'react';
 import { useTranslations } from 'next-intl';
 import { saveApiSettings, type SaveApiSettingsState } from '../_actions/save-settings';
 import type { TunableKey } from '@/lib/config/settings-store';
+import { TUNABLE_DEFAULTS } from '@/lib/config/tunable-defaults';
 
 const INITIAL: SaveApiSettingsState = { status: 'idle' };
 
@@ -25,6 +26,7 @@ const GITHUB_FIELDS: FormField[] = [
   { key: 'SCHEDULER_RELEASES_SWEEP_HOURS', label: 'Releases sweep cadence', hint: 'How often the releases list is refreshed.', unit: 'hours', min: 1, max: 720 },
   { key: 'SCHEDULER_BRANCHES_SWEEP_HOURS', label: 'Branches sweep cadence', hint: 'How often the branches list is refreshed.', unit: 'hours', min: 1, max: 720 },
   { key: 'TOKEN_AUTO_DISABLE_THRESHOLD', label: 'Token auto-disable threshold', hint: 'Consecutive 429s before a GitHub PAT is auto-disabled. Set to 0 to disable.', min: 0, max: 20 },
+  { key: 'GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS', label: 'Token health check interval', hint: 'How often to probe GitHub /rate_limit for real quota. Default 30min.', unit: 'ms', min: 60_000, max: 24 * 60 * 60_000 },
 ];
 
 const API_FIELDS: FormField[] = [
@@ -90,6 +92,25 @@ export function ApiSettingsForm({
           <p className="ghc-api-settings-hint">
             {t(`fields.${f.key}.hint`, { defaultValue: f.hint })}
           </p>
+          {(() => {
+            // Surface the default so operators can see at a glance
+            // whether they've overridden the safe baseline. If the
+            // current .env value differs from the default, also flag
+            // it as modified — helps answer "did I touch this?".
+            const def = TUNABLE_DEFAULTS[f.key];
+            const raw = current[f.key] ?? '';
+            const isModified = raw !== '' && raw !== def;
+            return (
+              <p className="ghc-api-settings-default">
+                {t('default', { value: `${def}${f.unit ? ' ' + f.unit : ''}` })}
+                {isModified ? (
+                  <span className="ghc-api-settings-modified">
+                    {' · ' + t('modified')}
+                  </span>
+                ) : null}
+              </p>
+            );
+          })()}
         </div>
       ))}
 
