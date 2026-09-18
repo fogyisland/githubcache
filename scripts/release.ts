@@ -263,6 +263,14 @@ const SCRIPT_EXCLUDE = new Set([
   'repro-delete-126.mjs',
   'reset-admin-password.mjs',
   'test-delete-flow.mjs',
+  // M36.x — dev-only load testers + ingestion-state debuggers. These
+  // were useful during local development (M36, M35 ingestion report,
+  // M32.7.x deploy verification) but the recipient has no use for them
+  // on a production deploy. Mirror the existing `load-100.mjs` carve-out.
+  'load-500.mjs',              // 450-real + 100-fake bulk load tester
+  'load-100-mixed.mjs',        // 80-real + 20-fake mix loader
+  '_token-state.ts',           // dev-only token pool inspector
+  'verify-ingestion-state.ts', // dev-only ingestion diagnostics
   // one-shot prod-sync SQL the recipient doesn't need on first deploy —
   // they would only use these if migrating from an older version, and
   // we ship a release note per-version explaining when to run them.
