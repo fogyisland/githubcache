@@ -28,3 +28,31 @@ export const TUNABLE_DEFAULTS: Record<TunableKey, string> = {
   PUBLIC_REPO_RATE_PER_HOUR: '50000',
   GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS: '1800000',
 };
+
+/**
+ * M37 — Pure helper extracted from `finalize-setup.ts:lockSetupSubtask`.
+ *
+ * Returns the .env-line defaults that the init wizard writes for every
+ * tunable. Single source of truth: this function is called by the
+ * wizard, and is tested independently.
+ *
+ * Defends against the M37 zero-placeholder bug: by writing every
+ * tunable explicitly with a positive-int default, the post-wizard `.env`
+ * has concrete values everywhere, so `/admin/api-settings` opens with
+ * non-empty inputs and `Number('')===0` cannot fire on the user's
+ * first submit.
+ *
+ * Note: keys the wizard wants to override (`GHC_SETUP_DONE`,
+ * `SCHEDULER_TICK_MS`, `SCHEDULER_BATCH_SIZE`,
+ * `GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS`) are NOT in this map — the
+ * wizard merges in `initOnlyDefaults` after. `GHC_SETUP_DONE` is not a
+ * tunable; the three scheduler keys have wizard-pinned "1 req/sec out
+ * of the box" cadence overrides (M32.7 default) so a fresh install
+ * drains pending repos quickly without operator intervention.
+ *
+ * Returns a fresh object on each call (via spread) so wizard callers
+ * cannot mutate the shared `TUNABLE_DEFAULTS` constant by accident.
+ */
+export function buildInitEnvDefaults(): Record<TunableKey, string> {
+  return { ...TUNABLE_DEFAULTS };
+}
