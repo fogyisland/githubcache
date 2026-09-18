@@ -44,7 +44,6 @@ export function WebVitalsErrorShield(): null {
       if (isWebVitalsStartTimeError(msg)) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        // eslint-disable-next-line no-console
         console.warn('[web-vitals-shield] suppressed known upstream bug:', msg);
       }
     }

@@ -4,7 +4,7 @@ import { cookiesFromRequest } from '@/lib/auth/cookies-from-request';
 import { validateSession } from '@/lib/auth/session';
 import { verifyCsrf } from '@/lib/auth/csrf';
 import { updateTokenStatus, deleteTokenById, getTokenById } from '@/lib/db/github-tokens';
-import { addTokenToPool, removeTokenFromPool } from '@/lib/github/pool';
+import { reloadPool } from '@/lib/github/pool';
 import { writeAudit } from '@/lib/audit/writer';
 import { apiError } from '@/lib/api/errors';
 import { logger } from '@/lib/logger';
@@ -61,18 +61,15 @@ export async function PATCH(
   const before = target.status;
   await updateTokenStatus(id, parsed.data.status);
 
-  if (parsed.data.status === 'disabled') {
-    removeTokenFromPool(id);
-  } else {
-    // re-enable: re-fetch the row and put it back in the pool
-    const refreshed = await getTokenById(id);
-    if (refreshed) {
-      try {
-        addTokenToPool(refreshed);
-      } catch (e) {
-        logger.error({ err: e, id: id.toString() }, 'failed to re-add token to pool on enable');
-      }
-    }
+  // Use reloadPool() instead of addTokenToPool/removeTokenFromPool so
+  // the API path stays correct across split-chunks module isolation
+  // (M32.7) — a single DB read brings this route worker's view into
+  // sync with the just-written row, regardless of which module
+  // instance loaded the pool at boot.
+  try {
+    await reloadPool();
+  } catch (e) {
+    logger.error({ err: e, id: id.toString() }, 'failed to reload pool after status change');
   }
 
   const fwd = req.headers.get('x-forwarded-for');
@@ -142,7 +139,14 @@ export async function DELETE(
   }
 
   await deleteTokenById(id);
-  removeTokenFromPool(id);
+  // reloadPool() (not removeTokenFromPool) so the API path stays
+  // correct across split-chunks module isolation (M32.7) — a single
+  // DB read drops the just-deleted row from every module instance.
+  try {
+    await reloadPool();
+  } catch (e) {
+    logger.error({ err: e, id: id.toString() }, 'failed to reload pool after delete');
+  }
 
   const fwd = req.headers.get('x-forwarded-for');
   void writeAudit({

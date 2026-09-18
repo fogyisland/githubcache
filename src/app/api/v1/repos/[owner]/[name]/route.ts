@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { lookupRepo } from '@/lib/cache/lookup';
 import { checkApiKeyHourlyLimit } from '@/lib/rate-limit/bucket';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
-import { recordRequest, classifyError, ERROR_KIND } from '@/lib/db/request-log';
+import { recordRequest, classifyError } from '@/lib/db/request-log';
 import { prisma } from '@/lib/db/client';
 import { env } from '@/lib/config/env';
 import { apiError } from '@/lib/api/errors';

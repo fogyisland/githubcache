@@ -7,7 +7,7 @@ import { verifyCsrf } from '@/lib/auth/csrf';
 import { listAllTokens, insertToken } from '@/lib/db/github-tokens';
 import { writeAudit } from '@/lib/audit/writer';
 import { apiError } from '@/lib/api/errors';
-import { addTokenToPool } from '@/lib/github/pool';
+import { reloadPool } from '@/lib/github/pool';
 import { logger } from '@/lib/logger';
 
 const PostBody = z.object({
@@ -113,8 +113,14 @@ export async function POST(req: Request): Promise<Response> {
   // construction error), the DB row is already committed, so log only.
   // Operator can retry by re-submitting the plaintext via
   // PATCH /api/admin/github-tokens/[id] or restart the service.
+  //
+  // Use reloadPool() (not addTokenToPool) so the POST path picks up
+  // the just-inserted row via a fresh DB read — defends against the
+  // split-chunks module-instance isolation (M32.7) where this route
+  // worker might be a different module instance from the scheduler
+  // worker that originally loaded the pool.
   try {
-    addTokenToPool(row);
+    await reloadPool();
   } catch (e) {
     logger.error({ err: e, id: row.id.toString() }, 'failed to add token to pool');
   }
