@@ -336,6 +336,22 @@ a {
     margin: 0;
     line-height: 1.4;
   }
+  /* M36 — show the default value under each field's hint so operators
+     can spot at a glance whether they've overridden the safe baseline.
+     The "modified" badge sits inline; uses brand-soft tint to keep it
+     visible without screaming. */
+  .ghc-api-settings-default {
+    font-size: 0.6875rem;
+    color: var(--text-secondary);
+    margin: 0.25rem 0 0 0;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+  }
+  .ghc-api-settings-modified {
+    color: var(--color-warning, #B45309);
+    font-weight: 600;
+    margin-left: 0.25rem;
+  }
   .ghc-api-settings-actions {
     grid-column: 1 / -1;
     display: flex;

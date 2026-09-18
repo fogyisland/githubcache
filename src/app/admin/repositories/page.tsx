@@ -1,11 +1,17 @@
 import type { ReactElement } from 'react';
 import { getTranslations } from 'next-intl/server';
-import { listRepositories } from '@/lib/db/repositories';
+import {
+  computeNextRefreshAt,
+  getRepositoriesSummary,
+  listRepositories,
+} from '@/lib/db/repositories';
 import { AdminPageHeader } from '@/app/admin/_components/admin-page-header';
+import { AdminKpiCard } from '@/app/admin/_components/admin-kpi-card';
 import { AdminPagination } from '@/app/admin/_components/admin-pagination';
 import { AdminTable, type AdminColumn } from '@/app/admin/_components/admin-table';
 import { AdminStatusChip } from '@/app/admin/_components/admin-status-chip';
-import { formatDate } from '@/lib/format/datetime';
+import { formatDateTime } from '@/lib/format/datetime';
+import { env } from '@/lib/config/env';
 import { resolveRequestTimezone } from '@/lib/timezone/resolve';
 
 type RepoRow = Awaited<ReturnType<typeof listRepositories>>['rows'][number];
@@ -30,6 +36,12 @@ const PAGE_SIZE_MAX = 200;
  * `/admin/repositories/[owner]/[name]` — that page renders the cached
  * row state, refresh history, and audit trail for that repo. The public
  * `/repo/[owner]/[name]` page is still reachable via the footer link.
+ *
+ * M36.x — added the summary KPI row above the table (total / ingested-24h
+ * / updated-24h / failed-24h) and a "Next refresh" column that runs the
+ * pure `computeNextRefreshAt` helper against each row's per-facet
+ * timestamps. Pure helpers + `Promise.all` so the KPI fetch and the
+ * table fetch run concurrently.
  */
 export default async function AdminRepositoriesPage({
   searchParams,
@@ -55,10 +67,25 @@ export default async function AdminRepositoriesPage({
   // No `fetchStatus` filter — post-M31 every row in `repositories` has
   // fetchStatus='ok' (failures are recorded in refresh_jobs + audit).
   // `?status=...` in the URL is silently ignored for backward compatibility.
-  const { rows: repos, total } = await listRepositories({
-    skip: offset,
-    take: limit,
-  });
+  //
+  // M36.x — fire the summary KPIs in parallel with the page query.
+  // Promise.all keeps the critical path to whichever query is slower;
+  // getRepositoriesSummary is 4 indexed COUNT queries on the same
+  // connection as listRepositories, so they don't contend.
+  const [{ rows: repos, total }, summary] = await Promise.all([
+    listRepositories({ skip: offset, take: limit }),
+    getRepositoriesSummary(24),
+  ]);
+
+  // Per-facet cadence hours are the env-tunable scheduler values that
+  // drive the sweeps in src/lib/scheduler/sweep.ts. We use the same
+  // numbers here so the "Next refresh" column's prediction matches
+  // the sweep's actual behaviour.
+  const cadences = {
+    core: env.SCHEDULER_CORE_SWEEP_HOURS,
+    releases: env.SCHEDULER_RELEASES_SWEEP_HOURS,
+    branches: env.SCHEDULER_BRANCHES_SWEEP_HOURS,
+  };
 
   const columns: AdminColumn<RepoRow>[] = [
     {
@@ -83,7 +110,23 @@ export default async function AdminRepositoriesPage({
     {
       key: 'lastFetched',
       header: t('list.column.lastFetched'),
-      render: (r) => (r.lastFetchedAt ? formatDate(r.lastFetchedAt, userTz) : t('list.never')),
+      render: (r) =>
+        r.lastFetchedAt ? formatDateTime(r.lastFetchedAt, userTz) : t('list.never'),
+    },
+    {
+      // M36.x — pure-function projection of each row's per-facet
+      // timestamps + the env cadence values. Earliest across the three
+      // facets is the repo's overall next refresh (releases/branches
+      // are 24h, core is 168h so the releases/branches facets usually
+      // win). When all three facet timestamps are NULL, render the
+      // em-dash placeholder (no facet has ever been touched).
+      key: 'nextRefresh',
+      header: t('list.column.nextRefresh'),
+      render: (r) => {
+        const next = computeNextRefreshAt(r, cadences);
+        if (!next.at) return <span className="ghc-admin-muted">{t('list.dash')}</span>;
+        return formatDateTime(next.at, userTz);
+      },
     },
     {
       key: 'error',
@@ -111,6 +154,37 @@ export default async function AdminRepositoriesPage({
       />
 
       <p className="ghc-admin-audit-note">{t('auditNote')}</p>
+
+      {/* M36.x — summary KPI row. data-testid anchors the test slice
+          that picks the summary block off the page (before the table).
+          The 4 cards use AdminKpiCard's locale-grouping toLocaleString
+          so 12345 → "12,345" out of the box; no extra formatter. */}
+      <div
+        className="ghc-admin-kpi-row"
+        data-testid="repositories-summary"
+      >
+        <AdminKpiCard
+          label={t('summary.totalLabel')}
+          value={summary.total}
+          hint={t('summary.totalHint', { count: summary.total })}
+        />
+        <AdminKpiCard
+          label={t('summary.ingested24hLabel')}
+          value={summary.ingestedLast24h}
+          hint={t('summary.ingested24hHint', { count: summary.ingestedLast24h })}
+        />
+        <AdminKpiCard
+          label={t('summary.updated24hLabel')}
+          value={summary.updatedLast24h}
+          hint={t('summary.updated24hHint', { count: summary.updatedLast24h })}
+        />
+        <AdminKpiCard
+          label={t('summary.failed24hLabel')}
+          value={summary.failedLast24h}
+          hint={t('summary.failed24hHint', { count: summary.failedLast24h })}
+          tone={summary.failedLast24h > 0 ? 'negative' : 'default'}
+        />
+      </div>
 
       <AdminTable<RepoRow>
         columns={columns}
