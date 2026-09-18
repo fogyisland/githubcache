@@ -172,7 +172,17 @@ const CREATE_TABLE_STATEMENTS: ReadonlyArray<string> = [
     PRIMARY KEY (\`id\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
 
-  // request_log — M3
+  // request_log — M3 + M35 (last_error / error_kind + idx_request_log_error_kind)
+  //
+  // M35 — the ingestion diagnostic surface (/admin/ingestion-report +
+  // 7-day retention cron) groups by error_kind and filters on
+  // `WHERE error_kind IS NOT NULL`. The columns + index are declared
+  // inline here so a fresh /init deploy has them from day 1. Existing
+  // deploys pick them up via migration
+  // `20260917121200_add_request_log_error`; both paths converge on the
+  // same post-init schema. The defensive test
+  // `tests/unit/init-schema-request-log.test.ts` pins the contract so
+  // future schema edits surface here as a RED.
   `CREATE TABLE IF NOT EXISTS \`request_log\` (
     \`id\` BIGINT NOT NULL AUTO_INCREMENT,
     \`api_key_id\` BIGINT NULL,
@@ -183,8 +193,11 @@ const CREATE_TABLE_STATEMENTS: ReadonlyArray<string> = [
     \`status_code\` INT NOT NULL,
     \`ip\` VARCHAR(45) NULL,
     \`created_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`last_error\` TEXT NULL,
+    \`error_kind\` VARCHAR(64) NULL,
     INDEX \`request_log_created_at_idx\`(\`created_at\`),
     INDEX \`request_log_api_key_id_created_at_idx\`(\`api_key_id\`, \`created_at\`),
+    INDEX \`idx_request_log_error_kind\`(\`error_kind\`, \`created_at\`),
     PRIMARY KEY (\`id\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
 
@@ -371,6 +384,22 @@ const CREATE_TABLE_STATEMENTS: ReadonlyArray<string> = [
     CONSTRAINT \`repo_branches_repository_id_fkey\` FOREIGN KEY (\`repository_id\`) REFERENCES \`repositories\`(\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
 ];
+
+/**
+ * M36.5.1 — test seam for `tests/unit/init-schema-request-log.test.ts`.
+ *
+ * Returns the exact CREATE TABLE IF NOT EXISTS statements the init
+ * wizard ships. The test asserts this list mirrors the post-migration
+ * schema (schema.prisma + prisma/migrations/), so a fresh /init
+ * deploy is functionally equivalent to a `prisma migrate deploy` run
+ * on an existing deploy.
+ *
+ * Don't use this for production code paths — `ensureFreshSchema()` is
+ * the right entry. The seam is read-only by design.
+ */
+export function getCreateTableStatements(): readonly string[] {
+  return CREATE_TABLE_STATEMENTS;
+}
 
 function listMigrations(): string[] {
   // 1.0 schema freeze (2026-09-12): the canonical baseline lives here as
