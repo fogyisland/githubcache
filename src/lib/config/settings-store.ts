@@ -33,6 +33,8 @@ export const TUNABLE_KEYS = [
   'SCHEDULER_BRANCHES_SWEEP_HOURS',
   // Token pool
   'TOKEN_AUTO_DISABLE_THRESHOLD',
+  // M36 — token health check cadence
+  'GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS',
   // Public API rate limits
   'PUBLIC_LOOKUP_RATE_PER_MIN',
   'PUBLIC_REPO_RATE_PER_HOUR',

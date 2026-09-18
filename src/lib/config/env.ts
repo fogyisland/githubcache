@@ -122,6 +122,12 @@ const schema = z.object({
   // Fires every hour by default. 7-day retention per spec.
   PRUNE_REQUEST_LOG_INTERVAL_MS: z.coerce.number().int().positive().default(60 * 60_000),
   REQUEST_LOG_RETENTION_DAYS: z.coerce.number().int().positive().default(7),
+  // M36 — Background probe of every active GitHub token's real quota.
+  // Calls GET /rate_limit for each token, writes fresh remaining/reset
+  // back to the pool + DB. Default 30min — frequent enough to fix the
+  // "100% used forever after reset window" staleness, infrequent enough
+  // to not generate noise. Operators tune via /admin/api-settings.
+  GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS: positiveIntWithDefault(30 * 60_000),
   // M25 — Optional override for the SMTP_FROM header. Used by the
   // "send test" button so admins can verify a specific sender identity.
   EMAIL_FROM_DEFAULT: z.string().email().optional(),
