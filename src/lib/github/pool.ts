@@ -388,3 +388,102 @@ export function removeTokenFromPool(id: bigint): void {
     logger.info({ tokenId: id.toString() }, 'token removed from pool');
   }
 }
+
+/**
+ * M36 — In-place quota writer for the health check.
+ *
+ * Updates the pool entry's quota state from a freshly-fetched
+ * /rate_limit response. Unlike recordUsage(), it does NOT trigger
+ * 429 auto-disable logic: a legitimate "remaining=0, reset in
+ * future" means the token has hit its hourly quota, not that it's
+ * being rate-limited by GitHub for abuse. Auto-disable should only
+ * fire when an actual API CALL returns 429, which is what
+ * recordUsage() observes.
+ *
+ * Marks the entry dirty so the periodic persistQuota() picks it up.
+ * No-op if the token isn't in the pool.
+ */
+export async function setTokenQuota(
+  tokenId: bigint,
+  remaining: number,
+  resetAtUnix: number,
+): Promise<void> {
+  const entry = pool.get(tokenId);
+  if (!entry) return;
+  entry.requestsUsed = Math.max(0, entry.requestsLimit - remaining);
+  entry.resetAt = new Date(resetAtUnix * 1000);
+  entry.lastUsedAt = new Date();
+  entry.dirty = true;
+  bumpPersistCounter();
+}
+
+/**
+ * Hot-reload the pool from the live DB state. Called by:
+ *   - POST/PATCH/DELETE /api/admin/github-tokens (immediate reload after
+ *     any DB mutation so the operator sees the change without a restart)
+ *   - pool-watcher background poll (catches DB-direct inserts that
+ *     bypass the API)
+ *
+ * Semantics:
+ *   - For each row whose id is already in the pool with the SAME raw
+ *     token: preserve the in-memory quota (requestsUsed, resetAt,
+ *     lastUsedAt). This avoids resetting counters to the DB row's
+ *     possibly-stale value and avoids reissuing Octokit clients for
+ *     unchanged tokens.
+ *   - For each row whose id is already in the pool but the raw token
+ *     has CHANGED (operator rotation, same id, new plaintext): reset
+ *     the quota to the row's DB value and reissue the Octokit.
+ *   - For each row NOT in the pool: insert as a fresh entry.
+ *   - For each pool entry whose id no longer exists in the DB or whose
+ *     status is 'disabled' or token is NULL: drop it.
+ *
+ * Concurrent-safety: idempotent. Calling reloadPool twice with no DB
+ * changes between calls is a no-op the second time (no Octokit churn,
+ * no quota reset).
+ */
+export async function reloadPool(): Promise<void> {
+  const dbRows = (await listAllTokens({ skip: 0, take: 1000 })).rows;
+  const incomingIds = new Set<bigint>();
+
+  for (const row of dbRows) {
+    if (row.token === null) continue;
+    if (row.status === 'disabled') continue;
+    incomingIds.add(row.id);
+
+    const existing = pool.get(row.id);
+    if (existing && existing.raw === row.token) {
+      // Same token — preserve in-memory quota (requestsUsed / resetAt /
+      // lastUsedAt may be ahead of the DB value due to the persist
+      // interval). The dirty flag stays untouched so the next flush
+      // still writes the latest state.
+      continue;
+    }
+    // New row, OR same row id with a different plaintext token (rotation).
+    // Either way: install a fresh entry with the row's DB state.
+    pool.set(row.id, {
+      id: row.id,
+      label: row.label,
+      raw: row.token,
+      octokit: new Octokit({ auth: row.token }),
+      requestsUsed: row.requestsUsed,
+      requestsLimit: row.requestsLimit,
+      resetAt: row.resetAt,
+      lastUsedAt: row.lastUsedAt,
+      dirty: false,
+    });
+    consecutive429ByToken.delete(row.id); // fresh quota — reset per-token 429 counter
+    if (existing) {
+      logger.info({ id: row.id.toString(), label: row.label }, 'token rotated — quota reset');
+    } else {
+      logger.info({ id: row.id.toString(), label: row.label }, 'token added via reload');
+    }
+  }
+
+  // Drop pool entries whose DB row is gone or no longer eligible.
+  for (const id of Array.from(pool.keys())) {
+    if (incomingIds.has(id)) continue;
+    pool.delete(id);
+    consecutive429ByToken.delete(id);
+    logger.info({ tokenId: id.toString() }, 'token dropped via reload');
+  }
+}
