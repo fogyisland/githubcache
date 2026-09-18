@@ -291,6 +291,17 @@ export function poolSize(): number {
   return pool.size;
 }
 
+/**
+ * M36 — Iteration helper for background watchers.
+ * Iterates the in-memory pool without exposing the Map itself
+ * (so external callers can't mutate it directly).
+ */
+export function forEachPoolEntry(
+  cb: (entry: PoolEntry) => void,
+): void {
+  for (const entry of pool.values()) cb(entry);
+}
+
 export interface PoolStatus {
   /** Entries that are not exhausted right now (safe to call GitHub). */
   active: number;
