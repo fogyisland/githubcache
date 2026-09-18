@@ -213,20 +213,26 @@ export async function lockSetupSubtask(): Promise<SubtaskResult> {
   // `loadEnvConfig` runs once per `bootServer()` and merges .env into
   // process.env (verified at node_modules/next/dist/server/base-server.js:320).
   //
-  // We write THREE signals in one read-modify-write cycle so the file
+  // We write FOUR signals in one read-modify-write cycle so the file
   // is touched exactly once and partial failures don't leave the disk
   // state out of sync with the cookie:
-  //   - GHC_SETUP_DONE=1            — kills the /init middleware gate
-  //   - SCHEDULER_TICK_MS=1000      — drain pending repos at ~1/sec
-  //                                    instead of the slow 60s default
-  //   - SCHEDULER_BATCH_SIZE=1      — paired with the 1s tick so we
-  //                                    process 1 repo per tick (200 OK
-  //                                    verified against GitHub)
+  //   - GHC_SETUP_DONE=1                       — kills the /init middleware gate
+  //   - SCHEDULER_TICK_MS=1000                 — drain pending repos at ~1/sec
+  //                                             instead of the slow 60s default
+  //   - SCHEDULER_BATCH_SIZE=1                 — paired with the 1s tick so we
+  //                                             process 1 repo per tick (200 OK
+  //                                             verified against GitHub)
+  //   - GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000  — M36 30-min quota probe;
+  //                                             written here so /admin/api-settings
+  //                                             reflects the Zod default and the
+  //                                             background watcher actually starts
+  //                                             on the first dev:server boot
   try {
     const defaults: Record<string, string> = {
       GHC_SETUP_DONE: '1',
       SCHEDULER_TICK_MS: '1000',
       SCHEDULER_BATCH_SIZE: '1',
+      GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS: '1800000',
     };
     let current = readFileSync(ENV_PATH, 'utf8');
     for (const [key, value] of Object.entries(defaults)) {
@@ -243,7 +249,7 @@ export async function lockSetupSubtask(): Promise<SubtaskResult> {
     }
     logger.info(
       { keys: Object.keys(defaults) },
-      'init: setup defaults persisted to .env (GHC_SETUP_DONE, SCHEDULER_TICK_MS, SCHEDULER_BATCH_SIZE)',
+      'init: setup defaults persisted to .env (GHC_SETUP_DONE, SCHEDULER_TICK_MS, SCHEDULER_BATCH_SIZE, GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS)',
     );
   } catch (e) {
     // .env write failure must NOT block init completion — the cookie

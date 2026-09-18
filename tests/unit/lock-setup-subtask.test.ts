@@ -134,4 +134,27 @@ describe('lockSetupSubtask (M32.6.5 — durable .env signal so fresh dev:server 
     expect(envContent.value).toContain('SCHEDULER_TICK_MS=1000');
     expect(envContent.value).toContain('SCHEDULER_BATCH_SIZE=1');
   });
+
+  // M36 — same pattern as the scheduler defaults: a fresh deploy's .env
+  // must have the health-check interval so /admin/api-settings reflects
+  // the Zod default and the 30-min background tick actually starts on
+  // the first dev:server boot. Without this, operators have to know to
+  // add the key by hand after init.
+  it('persists GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000 (M36 default) to .env so the 30-min health check starts on the first boot', async () => {
+    const r = await lockSetupSubtask();
+    expect(r.ok).toBe(true);
+
+    expect(envContent.value).toContain('GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000');
+  });
+
+  it('is idempotent for the health-check interval — running lockSetupSubtask twice yields exactly one GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS line', async () => {
+    const a = await lockSetupSubtask();
+    const b = await lockSetupSubtask();
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+
+    const matches = envContent.value.match(/^GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=/gm) ?? [];
+    expect(matches.length).toBe(1);
+    expect(envContent.value).toContain('GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000');
+  });
 });
