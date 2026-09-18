@@ -52,14 +52,11 @@ vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-let initPool: typeof import('@/lib/github/pool').initPool;
 let reloadPool: typeof import('@/lib/github/pool').reloadPool;
 let setTokenQuota: typeof import('@/lib/github/pool').setTokenQuota;
 let recordUsage: typeof import('@/lib/github/pool').recordUsage;
 let persistQuota: typeof import('@/lib/github/pool').persistQuota;
 let shutdownPool: typeof import('@/lib/github/pool').shutdownPool;
-let poolSize: typeof import('@/lib/github/pool').poolSize;
-let poolHasId: typeof import('@/lib/github/pool').poolHasId;
 let pickToken: typeof import('@/lib/github/pool').pickToken;
 
 function mkRow(overrides: Partial<GithubToken> = {}): GithubToken {
@@ -90,14 +87,11 @@ beforeEach(async () => {
   mocks.autoDisableThreshold = 3;
   vi.useFakeTimers();
   const mod = await import('@/lib/github/pool');
-  initPool = mod.initPool;
   reloadPool = mod.reloadPool;
   setTokenQuota = mod.setTokenQuota;
   recordUsage = mod.recordUsage;
   persistQuota = mod.persistQuota;
   shutdownPool = mod.shutdownPool;
-  poolSize = mod.poolSize;
-  poolHasId = mod.poolHasId;
   pickToken = mod.pickToken;
 });
 

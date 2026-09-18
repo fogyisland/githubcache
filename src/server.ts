@@ -4,6 +4,8 @@ import next from 'next';
 import { env } from '@/lib/config/env';
 import { logger } from '@/lib/logger';
 import { initPool, shutdownPool } from '@/lib/github/pool';
+import { startPoolWatcher, stopPoolWatcher } from '@/lib/github/pool-watcher';
+import { startTokenHealthWatcher, stopTokenHealthWatcher } from '@/lib/github/token-health-watcher';
 import { startScheduler, stopScheduler } from '@/lib/scheduler';
 import { startupDatabaseChecks } from '@/lib/database/startup';
 
@@ -111,6 +113,15 @@ export async function bootServer(): Promise<ServerHandle> {
   if (dbReady) {
     await initPool();
     await startupDatabaseChecks();
+    // M35 — start the background pool watcher that syncs the in-memory
+    // pool with the github_tokens DB table every 30s. Catches DB-direct
+    // inserts/updates that bypass the admin API.
+    startPoolWatcher();
+    // M36 — start the background token health watcher that periodically
+    // probes every active GitHub PAT's real /rate_limit quota and writes
+    // it back to the pool. Closes the "stale 100% used" bug after the
+    // reset window passes. Default 30min, tunable via .env.
+    startTokenHealthWatcher(env.GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS);
   }
 
   const scheduler = dbReady ? startScheduler() : { stop: () => undefined };
@@ -134,10 +145,17 @@ export async function bootServer(): Promise<ServerHandle> {
       });
       // 2. Stop scheduler (no new refresh jobs)
       scheduler.stop();
-      // 3. Flush + shutdown token pool
+      // 3. Stop pool watcher (M35) — stops the 30s reload interval so it
+      // doesn't keep the event loop alive or fight the pool shutdown below.
+      stopPoolWatcher();
+      // 3a. Stop token health watcher (M36) — stops the periodic /rate_limit
+      // probe interval. Runs BEFORE shutdownPool() so a tick can't try to
+      // mutate the pool while persistQuota() is flushing.
+      stopTokenHealthWatcher();
+      // 4. Flush + shutdown token pool
       if (dbReady) {
         await shutdownPool();
-        // 4. Close Prisma connection pool (imported lazily to avoid circular deps)
+        // 5. Close Prisma connection pool (imported lazily to avoid circular deps)
         const { prisma } = await import('@/lib/db/client');
         await prisma.$disconnect();
       }
