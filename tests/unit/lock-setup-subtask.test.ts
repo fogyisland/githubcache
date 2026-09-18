@@ -50,6 +50,8 @@ vi.mock('node:fs', async () => {
 });
 
 import { lockSetupSubtask } from '@/app/init/_actions/finalize-setup';
+import { TUNABLE_DEFAULTS } from '@/lib/config/tunable-defaults';
+import type { TunableKey } from '@/lib/config/settings-store';
 
 describe('lockSetupSubtask (M32.6.5 — durable .env signal so fresh dev:server does not 307 back to /init)', () => {
   beforeEach(() => {
@@ -156,5 +158,68 @@ describe('lockSetupSubtask (M32.6.5 — durable .env signal so fresh dev:server 
     const matches = envContent.value.match(/^GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=/gm) ?? [];
     expect(matches.length).toBe(1);
     expect(envContent.value).toContain('GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000');
+  });
+
+  // M37 — the post-wizard .env must be COMPLETE: every tunable key must
+  // show up with a positive integer value. For keys the wizard doesn't
+  // override, that's the TUNABLE_DEFAULTS baseline verbatim; for keys
+  // the wizard pins (SCHEDULER_TICK_MS=1000, SCHEDULER_BATCH_SIZE=1,
+  // GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000) it's the override.
+  // The contract we pin here is "every tunable key has a positive-int
+  // line in the resulting .env" — without this, /admin/api-settings
+  // renders empty inputs, and submitting the form coerces
+  // Number('')===0 → KEY=0 → next boot crashes on Zod .positive().
+  it('writes every TUNABLE_KEY with a positive integer value into .env (M37 — full tunable coverage)', async () => {
+    const r = await lockSetupSubtask();
+    expect(r.ok).toBe(true);
+
+    const tunableKeys = Object.keys(TUNABLE_DEFAULTS) as TunableKey[];
+    for (const key of tunableKeys) {
+      const re = new RegExp(`^${key}=([0-9]+)$`, 'm');
+      const match = re.exec(envContent.value);
+      expect(match, `${key} must appear as KEY=N in post-wizard .env, got:\n${envContent.value}`).not.toBeNull();
+      const n = Number(match![1]);
+      expect(Number.isInteger(n) && n > 0, `${key}=${match![1]} must be a positive integer`).toBe(true);
+    }
+  });
+
+  // M37 — wizard-pinned overrides (1 req/sec out of the box cadence
+  // + the GHC_SETUP_DONE gate signal + the M36 30-min healthcheck) must
+  // still be written verbatim. The merge in lockSetupSubtask overlays
+  // these on top of buildInitEnvDefaults(); they win over the
+  // TUNABLE_DEFAULTS baseline for the four wizard-pinned keys.
+  it('still writes wizard-pinned overrides (GHC_SETUP_DONE, SCHEDULER_TICK_MS=1000, SCHEDULER_BATCH_SIZE=1, GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000) on top of the tunable defaults (M37)', async () => {
+    const r = await lockSetupSubtask();
+    expect(r.ok).toBe(true);
+
+    // GHC_SETUP_DONE is not a tunable — it's the wizard's /init gate.
+    expect(envContent.value).toContain('GHC_SETUP_DONE=1');
+
+    // The three wizard-pinned scheduler/interval overrides win over the
+    // TUNABLE_DEFAULTS baseline values.
+    expect(envContent.value).toContain('SCHEDULER_TICK_MS=1000');
+    expect(envContent.value).toContain('SCHEDULER_BATCH_SIZE=1');
+    expect(envContent.value).toContain('GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS=1800000');
+
+    // And the wizard override must NOT silently regress to the baseline.
+    expect(envContent.value).not.toMatch(/^SCHEDULER_TICK_MS=60000/m);
+    expect(envContent.value).not.toMatch(/^SCHEDULER_BATCH_SIZE=10/m);
+  });
+
+  // M37 — the post-wizard .env must NOT contain any zero-placeholder
+  // tunable value. This is the bug signature: an operator opening
+  // /admin/api-settings sees an empty input, submits, Number('')===0
+  // coerces to KEY=0, the next boot crashes on Zod .positive().
+  it('writes no zero-placeholder tunable (M37 — the bug signature)', async () => {
+    const r = await lockSetupSubtask();
+    expect(r.ok).toBe(true);
+
+    const tunableKeys = Object.keys(TUNABLE_DEFAULTS) as TunableKey[];
+    for (const key of tunableKeys) {
+      expect(
+        envContent.value,
+        `${key}=0 would mean Number('')=0 → Zod crash on next boot`,
+      ).not.toMatch(new RegExp(`^${key}=0$`, 'm'));
+    }
   });
 });
