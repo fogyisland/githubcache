@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { getTranslations } from 'next-intl/server';
+import { getSiteUrl } from '@/lib/config/system-settings-store';
 
 interface ApiShapeProps {
   owner: string;
@@ -15,7 +16,23 @@ interface ApiShapeProps {
  */
 export async function ApiShape({ owner, name, metadata }: ApiShapeProps): Promise<ReactElement> {
   const t = await getTranslations('repo.apiShape');
-  const apiPath = `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+  // M38 — site_url is a runtime DB-backed setting. If the store isn't
+  // available (test environment without Prisma, transient DB outage), fall
+  // back to the relative path so the public page never crashes on a config
+  // lookup. The /admin/system-settings page is the canonical editor; this
+  // is a render-time convenience only.
+  let siteUrl: string | null = null;
+  try {
+    siteUrl = await getSiteUrl();
+  } catch {
+    siteUrl = null;
+  }
+  const apiPath = siteUrl
+    ? new URL(`/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, siteUrl).toString()
+    : `/api/v1/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+  const docsHref = siteUrl
+    ? new URL('/docs/api/v1-repos', siteUrl).toString()
+    : '/docs/api/v1-repos';
   const json = JSON.stringify(metadata, null, 2);
   return (
     <section className="ghc-api-shape" data-testid="ghc-api-shape">
@@ -27,11 +44,11 @@ export async function ApiShape({ owner, name, metadata }: ApiShapeProps): Promis
               which would render literal "function transformed" text. The
               dynamic parts (apiPath + docs URL) are inline JSX; only the
               connector words translate. See memory: feedback_next_intl_rich_callbacks. */}
-          <a className="ghc-api-shape-hint" href={`/docs/api/v1-repos`}>
+          <a className="ghc-api-shape-hint" href={docsHref}>
             {t('hintPrefix')}
             <code>{apiPath}</code>
             {t('hintMiddle')}
-            <span className="ghc-api-shape-link">/docs/api/v1-repos</span>
+            <span className="ghc-api-shape-link">{docsHref}</span>
             {t('hintSuffix')}
           </a>
         </summary>

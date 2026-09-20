@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import packageJson from '../../../package.json';
-import { SITE_NAME } from '@/lib/config/site';
+import { getSiteName } from '@/lib/config/system-settings-store';
 import { fetchStatusPing } from '@/lib/status/ping';
 
 const VERSION = packageJson.version;
@@ -16,13 +16,25 @@ const VERSION = packageJson.version;
 export async function SiteFooter(): Promise<ReactElement> {
   const tNav = await getTranslations('nav');
   const tFoot = await getTranslations('footer');
+  // M38 — site_name is a runtime DB-backed setting. If the store isn't
+  // available (test env without Prisma, transient DB outage), fall back
+  // to the env var or hardcoded default via getSiteName's own fallback
+  // chain. The try/catch here guards the async path itself: getSiteName
+  // already handles missing rows, but throws on hard DB errors. Don't
+  // let a config hiccup crash the public footer.
+  let siteName: string;
+  try {
+    siteName = await getSiteName();
+  } catch {
+    siteName = process.env['SITE_NAME'] ?? 'GitHub Metadata Cache';
+  }
   const ping = await fetchStatusPing();
 
   return (
     <footer className="ghc-site-footer" data-testid="ghc-site-footer">
       <div className="ghc-site-footer-grid">
         <div className="ghc-site-footer-col">
-          <p className="ghc-site-footer-brand">{SITE_NAME}</p>
+          <p className="ghc-site-footer-brand">{siteName}</p>
           <p className="ghc-site-footer-tagline">{tFoot('tagline')}</p>
         </div>
         <div className="ghc-site-footer-col">
@@ -36,7 +48,7 @@ export async function SiteFooter(): Promise<ReactElement> {
         </div>
       </div>
       <div className="ghc-site-footer-fine">
-        <span>© {new Date().getUTCFullYear()} {SITE_NAME}</span>
+        <span>© {new Date().getUTCFullYear()} {siteName}</span>
         <span className="ghc-site-footer-fine-sep">·</span>
         <span>MIT</span>
         <span className="ghc-site-footer-fine-sep">·</span>

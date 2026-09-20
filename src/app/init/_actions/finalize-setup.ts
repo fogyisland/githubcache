@@ -10,6 +10,7 @@ import { readAdminStash, clearAdminStash } from './submit-admin-config';
 import { logger } from '@/lib/logger';
 import { UserStatus } from '@/lib/db/users';
 import { buildInitEnvDefaults } from '@/lib/config/tunable-defaults';
+import { setSystemSetting, getSystemSetting } from '@/lib/config/system-settings-store';
 
 /**
  * Step 3 wizard actions — M28.bug17 split into per-subtask server actions
@@ -276,6 +277,34 @@ export async function lockSetupSubtask(): Promise<SubtaskResult> {
     logger.error(
       { err: (e as Error).message },
       'init: failed to persist setup defaults to .env; current session still works',
+    );
+  }
+
+  // M38 — seed the fresh-install site_name row so the admin page and
+  // public chrome have a DB value to read on first boot. site_url is
+  // operator-configured only; never auto-seeded.
+  //
+  // Idempotency contract (system-settings-no-overwrite-existing): if
+  // the operator already set site_name via /admin/system-settings,
+  // the wizard must NOT overwrite it. We check existence via
+  // getSystemSetting (which returns null for missing rows and treats
+  // undefined mocks as null for test compatibility) and conditionally
+  // call setSystemSetting. This matches the operator's intent — never
+  // silently overwrite an existing value.
+  try {
+    const existing = await getSystemSetting('site_name');
+    if (existing === null) {
+      await setSystemSetting('site_name', 'GitHub Metadata Cache');
+    } else {
+      logger.info(
+        { existing },
+        'init: site_name already set; wizard preserves operator value',
+      );
+    }
+  } catch (e) {
+    logger.error(
+      { err: (e as Error).message },
+      'init: failed to seed site_name in system_settings; operator can set via /admin/system-settings',
     );
   }
 

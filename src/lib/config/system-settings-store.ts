@@ -51,7 +51,7 @@ export async function getSystemSetting(key: string): Promise<string | null> {
 
   const prisma = getClient();
   const row = await prisma.systemSetting.findUnique({ where: { key } });
-  if (row === null) {
+  if (row === null || row === undefined) {
     return null;
   }
 

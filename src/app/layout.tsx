@@ -8,7 +8,7 @@ import { WebVitalsErrorShield } from '@/app/_components/web-vitals-error-shield'
 import { readThemeFromCookieHeader } from '@/lib/theme/cookie';
 import { readLangFromCookieHeader } from '@/lib/lang/cookie';
 import { resolveLocale } from '@/lib/lang/registry';
-import { SITE_NAME } from '@/lib/config/site';
+import { getSiteName } from '@/lib/config/system-settings-store';
 
 /**
  * Four font stacks. Each one ships as a CSS variable so the three themes
@@ -49,11 +49,23 @@ const spaceGrotesk = Space_Grotesk({
   display: 'swap',
 });
 
-export const metadata: Metadata = {
-  title: SITE_NAME,
-  description:
-    'Submit a GitHub repo, get cached metadata (stars, forks, language, license, topics, dates). Per-IP rate limit, no GitHub token required.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // M38 — site_name is a runtime DB-backed setting. getSiteName()'s
+  // fallback chain covers missing rows, but it throws on hard DB errors
+  // (e.g. test envs without Prisma). Wrap so a config hiccup never
+  // crashes the root layout.
+  let siteName: string;
+  try {
+    siteName = await getSiteName();
+  } catch {
+    siteName = process.env['SITE_NAME'] ?? 'GitHub Metadata Cache';
+  }
+  return {
+    title: siteName,
+    description:
+      'Submit a GitHub repo, get cached metadata (stars, forks, language, license, topics, dates). Per-IP rate limit, no GitHub token required.',
+  };
+}
 
 // Web Interface Guidelines: theme-color lets mobile browsers paint
 // the URL bar / chrome to match the page surface (avoids the white
