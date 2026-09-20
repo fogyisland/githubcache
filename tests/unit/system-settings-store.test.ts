@@ -17,11 +17,8 @@ const systemSettingMock = {
   findUnique: vi.fn(),
 };
 
-vi.mock('@prisma/client', () => ({
-  PrismaClient: vi.fn(() => ({
-    systemSetting: systemSettingMock,
-    $disconnect: vi.fn(),
-  })),
+vi.mock('@/lib/db/client', () => ({
+  prisma: { systemSetting: systemSettingMock },
 }));
 
 beforeEach(() => {

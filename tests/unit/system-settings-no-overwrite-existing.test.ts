@@ -8,14 +8,16 @@ import { join } from 'node:path';
 // the existing value — contract: never silently overwrite). The
 // migration must use INSERT IGNORE or ON DUPLICATE KEY UPDATE value = value.
 
-const systemSettingMock = {
-  upsert: vi.fn(),
-  findUnique: vi.fn(),
-  create: vi.fn(),
-};
+const { systemSettingMock } = vi.hoisted(() => ({
+  systemSettingMock: {
+    upsert: vi.fn(),
+    findUnique: vi.fn(),
+    create: vi.fn(),
+  },
+}));
 
-vi.mock('@prisma/client', () => ({
-  PrismaClient: vi.fn(() => ({
+vi.mock('@/lib/db/client', () => ({
+  prisma: {
     systemSetting: systemSettingMock,
     user: {
       findUnique: vi.fn(),
@@ -26,8 +28,7 @@ vi.mock('@prisma/client', () => ({
     $transaction: vi.fn().mockImplementation(async (ops: Promise<unknown>[]) =>
       Promise.all(ops),
     ),
-    $disconnect: vi.fn(),
-  })),
+  },
 }));
 
 // --- Mock next/headers + node:fs for the wizard sub-case ---

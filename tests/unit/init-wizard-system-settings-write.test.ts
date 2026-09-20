@@ -5,6 +5,16 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 // existing tests/unit/lock-setup-subtask.test.ts pattern — mock
 // next/headers, mock node:fs for in-memory .env, add a Prisma mock.
 
+const { systemSettingMock } = vi.hoisted(() => ({
+  systemSettingMock: {
+    upsert: vi.fn().mockResolvedValue({
+      key: 'site_name',
+      value: 'GitHub Metadata Cache',
+    }),
+    findUnique: vi.fn(),
+  },
+}));
+
 type CookieSetOpts = {
   name: string;
   value: string;
@@ -52,16 +62,8 @@ vi.mock('node:fs', async () => {
   };
 });
 
-const systemSettingMock = {
-  upsert: vi.fn().mockResolvedValue({
-    key: 'site_name',
-    value: 'GitHub Metadata Cache',
-  }),
-  findUnique: vi.fn(),
-};
-
-vi.mock('@prisma/client', () => ({
-  PrismaClient: vi.fn(() => ({
+vi.mock('@/lib/db/client', () => ({
+  prisma: {
     systemSetting: systemSettingMock,
     user: {
       findUnique: vi.fn(),
@@ -72,8 +74,7 @@ vi.mock('@prisma/client', () => ({
     $transaction: vi.fn().mockImplementation(async (ops: Promise<unknown>[]) =>
       Promise.all(ops),
     ),
-    $disconnect: vi.fn(),
-  })),
+  },
 }));
 
 import { lockSetupSubtask } from '@/app/init/_actions/finalize-setup';
