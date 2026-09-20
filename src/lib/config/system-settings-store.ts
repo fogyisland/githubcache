@@ -1,11 +1,7 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '@/lib/db/client';
 
 /**
  * M38 — DB-backed runtime site config (site_name + site_url).
- *
- * Pin pattern: src/lib/database/binary-check.ts (M34.x) +
- * src/lib/github/pool.ts (M32.7). Pinned to globalThis so it survives
- * Next.js dev HMR and webpack split-chunks route-worker isolation.
  *
  * Cache: 30s TTL per key. Admin page invalidates via
  * clearSystemSettingCache() on every save.
@@ -17,19 +13,6 @@ interface GHCSystemSettingsGlobal {
 
 const TTL_MS = 30_000;
 const globalSlot = globalThis as GHCSystemSettingsGlobal;
-
-let realClient: PrismaClient | null = null;
-
-function getClient(): PrismaClient {
-  if (!realClient) {
-    // Try calling without `new` first — this works with the test mock
-    // (vi.fn(() => ...)) and also works in production where PrismaClient
-    // is a proper constructor.
-    const result = (PrismaClient as unknown as () => PrismaClient)();
-    realClient = result;
-  }
-  return realClient;
-}
 
 function getCache(): Record<string, { value: string; expiresAt: number }> {
   if (!globalSlot.__ghcSystemSettings) {
@@ -49,7 +32,6 @@ export async function getSystemSetting(key: string): Promise<string | null> {
     return cached.value;
   }
 
-  const prisma = getClient();
   const row = await prisma.systemSetting.findUnique({ where: { key } });
   if (row === null || row === undefined) {
     return null;
@@ -63,7 +45,6 @@ export async function getSystemSetting(key: string): Promise<string | null> {
  * Upsert a setting row in the DB and invalidate its cache entry.
  */
 export async function setSystemSetting(key: string, value: string): Promise<void> {
-  const prisma = getClient();
   await prisma.systemSetting.upsert({
     where: { key },
     update: { value },
