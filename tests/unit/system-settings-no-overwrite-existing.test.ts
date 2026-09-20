@@ -135,20 +135,9 @@ describe('system-settings no-overwrite-existing (M38 — idempotency contract)',
         'where' in call[0] &&
         (call[0] as { where: { key: string } }).where.key === 'site_name',
     );
-    if (siteNameCalls.length > 0) {
-      // If the wizard chose to upsert anyway, the value must match the existing row.
-      for (const call of siteNameCalls) {
-        const arg = call[0] as {
-          where: { key: string };
-          update: { value: string };
-          create: { key: string; value: string };
-        };
-        expect(arg.update.value).toBe('Custom Operator Name');
-        expect(arg.create.value).toBe('Custom Operator Name');
-      }
-    }
-    // Either no upsert call (wizard skipped it entirely), or every upsert
-    // carries the existing value — never the seed default.
+    // Pin: wizard gates on row absence. If site_name exists, wizard must
+    // not upsert at all (Task 5 will add the row-absence check + skip).
+    expect(siteNameCalls.length).toBe(0);
   });
 
   it('migration SQL preserves existing rows — uses INSERT IGNORE or ON DUPLICATE KEY UPDATE value = value', () => {

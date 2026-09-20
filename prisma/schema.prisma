@@ -524,3 +524,15 @@ enum EmailLogStatus {
   sent
   failed
 }
+
+// M38 — single-row key/value config for the admin /system-settings
+// page. `key` is the VARCHAR(64) primary key (e.g. 'site_name',
+// 'site_url'). `value` is TEXT to fit long URLs. `updated_at` follows
+// the existing convention: DATETIME(3) with on-update timestamp.
+model SystemSetting {
+  key       String   @id @map("key") @db.VarChar(64)
+  value     String   @map("value") @db.Text
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("system_settings")
+}
