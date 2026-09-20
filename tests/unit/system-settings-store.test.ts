@@ -44,7 +44,7 @@ describe('system-settings-store (M38 — site_name + site_url DB cache)', () => 
     const { getSystemSetting } = await import('@/lib/config/system-settings-store');
     const value = await getSystemSetting('site_name');
     expect(value).toBe('Acme Cache');
-    expect(systemSettingMock.findUnique).toHaveBeenCalledWith({ key: 'site_name' });
+    expect(systemSettingMock.findUnique).toHaveBeenCalledWith({ where: { key: 'site_name' } });
   });
 
   it('getSystemSetting returns null when row missing', async () => {
