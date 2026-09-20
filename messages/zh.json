@@ -135,7 +135,8 @@
         "email-log": "邮件日志",
         "import": "导入",
         "about": "关于",
-        "ingestion-report": "入库报告"
+        "ingestion-report": "入库报告",
+        "system-settings": "系统设置"
       },
       "groups": {
         "overview": {
@@ -1532,6 +1533,33 @@
       },
       "default": "默认：{value}",
       "modified": "已修改"
+    },
+    "systemSettings": {
+      "title": "系统设置",
+      "description": "面向公众的站点标识。变更立即生效（无需重启）。",
+      "breadcrumb": {
+        "admin": "管理",
+        "systemSettings": "系统设置"
+      },
+      "identity": {
+        "heading": "站点标识",
+        "description": "用于公开站点的页眉、页脚、页面标题以及 og:url / canonical 标签。如果 DB 中缺失,站点名称回退到环境变量 SITE_NAME,然后回退到 \"GitHub Metadata Cache\"。"
+      },
+      "fields": {
+        "siteName": {
+          "label": "站点名称",
+          "hint": "显示在公开站点的页眉、页面标题和 og:title 标签中。"
+        },
+        "siteUrl": {
+          "label": "站点 URL",
+          "hint": "完整 URL,包含协议(如 https://cache.example.com)。用于 og:url 和 canonical 链接。留空表示使用相对路径。",
+          "placeholder": "https://cache.example.com"
+        }
+      },
+      "save": "保存更改",
+      "saving": "保存中…",
+      "saved": "{count, plural, =0 {未保存任何更改} =1 {已保存 1 项设置} other {已保存 # 项设置}}",
+      "saveFailed": "保存失败：{error}"
     }
   },
   "insights": {

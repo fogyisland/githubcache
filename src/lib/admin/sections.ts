@@ -21,7 +21,8 @@ export type AdminSectionSlug =
   | 'email-log'
   | 'import'
   | 'about'
-  | 'ingestion-report';
+  | 'ingestion-report'
+  | 'system-settings';
 
 /** Static metadata — `title` lives in messages, not here, so it can translate. */
 export interface AdminSection {
@@ -76,6 +77,10 @@ export const ADMIN_SECTIONS: Record<AdminSectionSlug, AdminSection> = {
   // Admin-only because it surfaces GitHub upstream error patterns and
   // the operator role shouldn't need that level of system diagnostic.
   'ingestion-report': { slug: 'ingestion-report', icon: 'ingestion', href: '/admin/ingestion-report', roles: ['admin'] },
+  // M38 — DB-backed runtime site config (site_name + site_url).
+  // Admin-only because misconfiguration affects the public-facing site
+  // identity (page titles, og:url, canonical links).
+  'system-settings': { slug: 'system-settings', icon: 'queries', href: '/admin/system-settings', roles: ['admin'] },
 };
 
 export type AdminGroupSlug = 'overview' | 'access' | 'data' | 'operations' | 'system';
@@ -103,7 +108,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
   { slug: 'access',     slugs: ['users', 'api-keys', 'github-tokens'],               roles: ['admin', 'operator'] },
   { slug: 'data',       slugs: ['repositories', 'ingestion', 'providers'],           roles: ['admin', 'operator'] },
   { slug: 'operations', slugs: ['refresh', 'queue', 'webhooks', 'audit', 'import', 'ingestion-report'],    roles: ['admin'] },
-  { slug: 'system',     slugs: ['database', 'api-settings', 'insights', 'email', 'email-log', 'reports', 'queries'], roles: ['admin'] },
+  { slug: 'system',     slugs: ['database', 'api-settings', 'insights', 'email', 'email-log', 'reports', 'queries', 'system-settings'], roles: ['admin'] },
 ];
 
 /**

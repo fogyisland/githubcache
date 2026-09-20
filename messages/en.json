@@ -135,7 +135,8 @@
         "email-log": "Email log",
         "import": "Import",
         "about": "About",
-        "ingestion-report": "Ingestion report"
+        "ingestion-report": "Ingestion report",
+        "system-settings": "System settings"
       },
       "groups": {
         "overview": {
@@ -1532,6 +1533,33 @@
       },
       "default": "Default: {value}",
       "modified": "modified"
+    },
+    "systemSettings": {
+      "title": "System settings",
+      "description": "Public-facing site identity. Changes take effect immediately (no restart required).",
+      "breadcrumb": {
+        "admin": "Admin",
+        "systemSettings": "System settings"
+      },
+      "identity": {
+        "heading": "Site identity",
+        "description": "Used in the public site header, footer, page titles, and the og:url / canonical tags. The site name falls back to the env SITE_NAME and then to \"GitHub Metadata Cache\" if the DB row is missing."
+      },
+      "fields": {
+        "siteName": {
+          "label": "Site name",
+          "hint": "Shown in the public site header, page titles, and og:title tags."
+        },
+        "siteUrl": {
+          "label": "Site URL",
+          "hint": "Full URL including scheme (e.g. https://cache.example.com). Used for og:url and canonical links. Leave blank to use relative paths.",
+          "placeholder": "https://cache.example.com"
+        }
+      },
+      "save": "Save changes",
+      "saving": "Saving…",
+      "saved": "{count, plural, =0 {No changes saved} =1 {Saved 1 setting} other {Saved # settings}}",
+      "saveFailed": "Save failed: {error}"
     }
   },
   "insights": {

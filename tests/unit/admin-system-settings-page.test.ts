@@ -10,22 +10,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //
 // RED today: the page module and action don't exist yet.
 
+// M38 R1 (round 2) — DO NOT mock the store module either. The previous
+// R1 fix removed the action mock; the store mock was still swallowing
+// `setSystemSetting` calls (a bare `vi.fn()` with no implementation
+// never reaches Prisma). Mocking the store defeats the point of these
+// tests, which pin the real action's behavior end-to-end. Same pattern
+// as `system-settings-store.test.ts` (mock only `@prisma/client`, let
+// the real store import the mocked Prisma instance).
+
 const systemSettingMock = {
   upsert: vi.fn(),
   findUnique: vi.fn(),
 };
-
-const clearCacheMock = vi.fn();
-
-vi.mock('@/lib/config/system-settings-store', () => ({
-  getSystemSetting: vi.fn(),
-  setSystemSetting: vi.fn(),
-  clearSystemSettingCache: clearCacheMock,
-}));
-
-vi.mock('@/app/admin/system-settings/_actions/save-system-settings', () => ({
-  saveSystemSettings: vi.fn(),
-}));
 
 vi.mock('@prisma/client', () => ({
   PrismaClient: vi.fn(() => ({
@@ -34,12 +30,24 @@ vi.mock('@prisma/client', () => ({
   })),
 }));
 
+// revalidatePath requires a Next.js request context that vitest does
+// not provide; calling it throws "static generation store missing".
+// Stub it as a no-op so the action's success path can run end-to-end
+// against the real store + mocked Prisma.
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+}));
+
 beforeEach(() => {
   vi.resetModules();
+  // The real store pins its cache state to globalThis (M32.7 / M34.x
+  // pattern); clear it so each test starts with an empty cache. Without
+  // this, a cached value from an earlier test would short-circuit the
+  // mocked Prisma and `findUnique.mockResolvedValueOnce(...)` would
+  // never fire.
   delete (globalThis as { __ghcSystemSettings?: unknown }).__ghcSystemSettings;
   systemSettingMock.upsert.mockReset();
   systemSettingMock.findUnique.mockReset();
-  clearCacheMock.mockReset();
 });
 
 afterEach(() => {
@@ -57,6 +65,10 @@ describe('admin /admin/system-settings page (M38 — page + action contract)', (
     const { saveSystemSettings } = await import(
       '@/app/admin/system-settings/_actions/save-system-settings'
     );
+    const storeModule = await import(
+      '@/lib/config/system-settings-store'
+    );
+    const clearSpy = vi.spyOn(storeModule, 'clearSystemSettingCache');
 
     systemSettingMock.upsert.mockResolvedValue({});
 
@@ -82,13 +94,18 @@ describe('admin /admin/system-settings page (M38 — page + action contract)', (
     expect(upsertKeys).toContain('site_url');
 
     // Cache was cleared so the next read picks up the new values.
-    expect(clearCacheMock).toHaveBeenCalled();
+    expect(clearSpy).toHaveBeenCalled();
+    clearSpy.mockRestore();
   });
 
   it('saveSystemSettings rejects invalid site_url with error state and does NOT upsert site_url', async () => {
     const { saveSystemSettings } = await import(
       '@/app/admin/system-settings/_actions/save-system-settings'
     );
+    const storeModule = await import(
+      '@/lib/config/system-settings-store'
+    );
+    const clearSpy = vi.spyOn(storeModule, 'clearSystemSettingCache');
 
     systemSettingMock.upsert.mockResolvedValue({});
 
@@ -99,8 +116,9 @@ describe('admin /admin/system-settings page (M38 — page + action contract)', (
     const result = await saveSystemSettings({ status: 'idle' }, fd);
     expect(result.status).toBe('error');
     if (result.status === 'error') {
-      expect(typeof result.message).toBe('string');
-      expect(result.message.length).toBeGreaterThan(0);
+      const message: string = result.message as string;
+      expect(typeof message).toBe('string');
+      expect(message.length).toBeGreaterThan(0);
     }
 
     // site_url must NOT have been upserted.
@@ -113,7 +131,8 @@ describe('admin /admin/system-settings page (M38 — page + action contract)', (
     expect(siteUrlUpserts.length).toBe(0);
 
     // Cache is NOT cleared when the action fails (nothing changed).
-    expect(clearCacheMock).not.toHaveBeenCalled();
+    expect(clearSpy).not.toHaveBeenCalled();
+    clearSpy.mockRestore();
   });
 
   it('saveSystemSettings accepts an empty site_url (clears the row) without erroring', async () => {
