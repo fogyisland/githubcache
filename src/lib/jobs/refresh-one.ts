@@ -400,13 +400,23 @@ async function handlePerFacetError(
   // 404 on /releases or /branches — likely a deprecated API path.
   // Mark the job failed but DON'T poison the repo (other facets keep
   // working). Operator sees a `refresh.{facet}_404` audit row.
+  //
+  // M27.5.b — write `lastError: 'not_found: <status> <message>'` so
+  // the per-facet sweep's `refreshJobs.none` clause (sweep.ts) can
+  // detect this row and skip re-enqueueing the same facet job on
+  // the next cadence window. Mirrors the M32.7.9 negative-cache
+  // contract used by the core path below; without the prefix the
+  // sweep has no marker to filter on and re-enqueues the same
+  // facet forever, burning pool quota against a 404 every 24h.
   if (e instanceof NotFoundError || (e instanceof GitHubError && e.httpStatus === 404)) {
+    const httpStatus = e instanceof GitHubError ? e.httpStatus : 404;
+    const negativeCacheError = `not_found: ${httpStatus} ${e.message}`;
     await prisma.refreshJob.update({
       where: { id: job.id },
       data: {
         status: 'failed',
         lockedUntil: null,
-        lastError: e.message,
+        lastError: negativeCacheError,
       },
     });
     void writeAudit({
@@ -415,7 +425,7 @@ async function handlePerFacetError(
       targetId: job.id.toString(),
       metadata: { facet, owner: job.owner, name: job.name, message: e.message },
     });
-    return { status: 'failed', error: e.message };
+    return { status: 'failed', error: negativeCacheError };
   }
   // Anything else — log and reschedule with a short backoff. Per-facet
   // jobs are cheap so we just retry aggressively.
