@@ -17,12 +17,16 @@ vi.mock('@/lib/config/env', () => ({
 }));
 
 const findManyMock = vi.fn();
+const refreshJobFindManyMock = vi.fn();
 const createManyMock = vi.fn();
 vi.mock('@/lib/db/client', () => ({
   get prisma() {
     return {
       repository: { findMany: findManyMock },
-      refreshJob: { createMany: createManyMock },
+      refreshJob: {
+        findMany: refreshJobFindManyMock,
+        createMany: createManyMock,
+      },
     };
   },
 }));
@@ -33,14 +37,16 @@ import { coreSweep, releasesSweep, branchesSweep } from '@/lib/scheduler/sweep';
 describe('M27.5 per-facet sweep — freshness gating', () => {
   beforeEach(() => {
     findManyMock.mockReset();
+    refreshJobFindManyMock.mockReset();
     createManyMock.mockReset();
     createManyMock.mockResolvedValue({ count: 0 });
     findManyMock.mockResolvedValue([]);
+    refreshJobFindManyMock.mockResolvedValue([]);
     envState.values = {};
   });
 
   it('coreSweep uses lastFetchedAt as the freshness column', async () => {
-    findManyMock.mockResolvedValue([{ id: 1n }]);
+    findManyMock.mockResolvedValue([{ id: 1n, owner: 'o', name: 'n' }]);
     envState.values = { SCHEDULER_CORE_SWEEP_HOURS: 168 };
     await coreSweep();
     expect(findManyMock).toHaveBeenCalledTimes(1);
@@ -53,7 +59,7 @@ describe('M27.5 per-facet sweep — freshness gating', () => {
   });
 
   it('releasesSweep uses releasesFetchedAt as the freshness column', async () => {
-    findManyMock.mockResolvedValue([{ id: 2n }]);
+    findManyMock.mockResolvedValue([{ id: 2n, owner: 'o', name: 'n' }]);
     envState.values = { SCHEDULER_RELEASES_SWEEP_HOURS: 24 };
     await releasesSweep();
     const where = findManyMock.mock.calls[0]![0].where;
@@ -65,7 +71,7 @@ describe('M27.5 per-facet sweep — freshness gating', () => {
   });
 
   it('branchesSweep uses branchesFetchedAt as the freshness column', async () => {
-    findManyMock.mockResolvedValue([{ id: 3n }]);
+    findManyMock.mockResolvedValue([{ id: 3n, owner: 'o', name: 'n' }]);
     envState.values = { SCHEDULER_BRANCHES_SWEEP_HOURS: 24 };
     await branchesSweep();
     const where = findManyMock.mock.calls[0]![0].where;
