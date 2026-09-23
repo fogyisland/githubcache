@@ -49,12 +49,36 @@ async function sweepFacet(facet: Facet, cadenceHours: number): Promise<SweepResu
     lastFetchedAt?: { lt: Date };
     releasesFetchedAt?: { lt: Date };
     branchesFetchedAt?: { lt: Date };
+    // M27.5.b — exclude repos whose facet previously 404'd. The
+    // negative-cache marker is the contract from `src/lib/cache/
+    // lookup.ts:73-87` findNotFoundJob + the core 404 path at
+    // `src/lib/jobs/refresh-one.ts:462-494`. Per-facet 404s only
+    // poison their own facet — the `kind` clause scopes this so
+    // a /releases 404 doesn't block the /branches sweep, and
+    // vice-versa. status='failed' + startsWith 'not_found:' is
+    // the same shape used by the core sweep's lookupRepo
+    // short-circuit, so both flavors of negative-cache are
+    // caught by ONE clause per facet.
+    refreshJobs?: {
+      none: {
+        kind: typeof facet;
+        status: 'failed';
+        lastError: { startsWith: 'not_found:' };
+      };
+    };
   } = { fetchStatus: 'ok' };
   // core: lastFetchedAt is the master timestamp. releases/branches
   // have their own columns (NULL = never fetched, so always stale).
   if (facet === 'core') where.lastFetchedAt = { lt: cutoff };
   if (facet === 'releases') where.releasesFetchedAt = { lt: cutoff };
   if (facet === 'branches') where.branchesFetchedAt = { lt: cutoff };
+  where.refreshJobs = {
+    none: {
+      kind: facet,
+      status: 'failed',
+      lastError: { startsWith: 'not_found:' },
+    },
+  };
 
   const repos = await prisma.repository.findMany({ where, select: { id: true, owner: true, name: true } });
 
