@@ -44,43 +44,38 @@ export async function branchesSweep(): Promise<SweepResult> {
 
 async function sweepFacet(facet: Facet, cadenceHours: number): Promise<SweepResult> {
   const cutoff = new Date(Date.now() - cadenceHours * 3_600_000);
-  const where: {
+
+  // M38.x — two-query negative-cache filter. The original M27.5.b
+  // implementation passed `where.refreshJobs: { none: ... }` to
+  // prisma.repository.findMany, but `RefreshJob.repositoryId` in
+  // prisma/schema.prisma is a bare `BigInt?` with no `@relation`
+  // declaration on either side. Prisma's generated client
+  // therefore has no `Repository.refreshJobs` reverse relation, so
+  // the `refreshJobs` where-filter throws
+  // `PrismaClientValidationError: Unknown argument 'refreshJobs'`
+  // at runtime — every sweep tick silently crashed with zero
+  // jobs enqueued. Schema is frozen at 1.0 (no migration allowed),
+  // and adding the relation would require a real FK ALTER TABLE,
+  // so the fix is application-side: two queries.
+  //
+  // Step 1: find candidate repos by facet staleness only. No
+  // relation filter — pure timestamp WHERE.
+  const repoWhere: {
     fetchStatus: 'ok';
     lastFetchedAt?: { lt: Date };
     releasesFetchedAt?: { lt: Date };
     branchesFetchedAt?: { lt: Date };
-    // M27.5.b — exclude repos whose facet previously 404'd. The
-    // negative-cache marker is the contract from `src/lib/cache/
-    // lookup.ts:73-87` findNotFoundJob + the core 404 path at
-    // `src/lib/jobs/refresh-one.ts:462-494`. Per-facet 404s only
-    // poison their own facet — the `kind` clause scopes this so
-    // a /releases 404 doesn't block the /branches sweep, and
-    // vice-versa. status='failed' + startsWith 'not_found:' is
-    // the same shape used by the core sweep's lookupRepo
-    // short-circuit, so both flavors of negative-cache are
-    // caught by ONE clause per facet.
-    refreshJobs?: {
-      none: {
-        kind: typeof facet;
-        status: 'failed';
-        lastError: { startsWith: 'not_found:' };
-      };
-    };
   } = { fetchStatus: 'ok' };
   // core: lastFetchedAt is the master timestamp. releases/branches
   // have their own columns (NULL = never fetched, so always stale).
-  if (facet === 'core') where.lastFetchedAt = { lt: cutoff };
-  if (facet === 'releases') where.releasesFetchedAt = { lt: cutoff };
-  if (facet === 'branches') where.branchesFetchedAt = { lt: cutoff };
-  where.refreshJobs = {
-    none: {
-      kind: facet,
-      status: 'failed',
-      lastError: { startsWith: 'not_found:' },
-    },
-  };
+  if (facet === 'core') repoWhere.lastFetchedAt = { lt: cutoff };
+  if (facet === 'releases') repoWhere.releasesFetchedAt = { lt: cutoff };
+  if (facet === 'branches') repoWhere.branchesFetchedAt = { lt: cutoff };
 
-  const repos = await prisma.repository.findMany({ where, select: { id: true, owner: true, name: true } });
+  const repos = await prisma.repository.findMany({
+    where: repoWhere,
+    select: { id: true, owner: true, name: true },
+  });
 
   if (repos.length === 0) {
     logger.info(
@@ -90,7 +85,40 @@ async function sweepFacet(facet: Facet, cadenceHours: number): Promise<SweepResu
     return { reposFound: 0, jobsCreated: 0 };
   }
 
-  const data = repos.map((r) => ({
+  // Step 2: load any refresh_job rows that mark this facet as
+  // poison (facet previously returned 404). Scoped to the
+  // candidate repoIds AND `kind=facet` so a /releases 404 doesn't
+  // poison the /branches sweep and vice-versa. Same contract as
+  // the original `refreshJobs: { none: ... }` clause.
+  const blockingJobs = await prisma.refreshJob.findMany({
+    where: {
+      repositoryId: { in: repos.map((r) => r.id) },
+      kind: facet,
+      status: 'failed',
+      lastError: { startsWith: 'not_found:' },
+    },
+    select: { repositoryId: true },
+  });
+  const blockedIds = new Set<bigint>(
+    blockingJobs
+      .map((j) => j.repositoryId)
+      .filter((id): id is bigint => id !== null),
+  );
+
+  // Step 3: drop blocked repos from the candidate list.
+  const eligibleRepos = blockedIds.size === 0
+    ? repos
+    : repos.filter((r) => !blockedIds.has(r.id));
+
+  if (eligibleRepos.length === 0) {
+    logger.info(
+      { facet, reposFound: repos.length, jobsCreated: 0, blockedCount: blockedIds.size },
+      'sweep complete (all candidates blocked by prior facet 404)',
+    );
+    return { reposFound: repos.length, jobsCreated: 0 };
+  }
+
+  const data = eligibleRepos.map((r) => ({
     repositoryId: r.id,
     owner: r.owner,
     name: r.name,
@@ -101,7 +129,13 @@ async function sweepFacet(facet: Facet, cadenceHours: number): Promise<SweepResu
 
   const result = await prisma.refreshJob.createMany({ data });
   logger.info(
-    { facet, cadenceHours, reposFound: repos.length, jobsCreated: result.count },
+    {
+      facet,
+      cadenceHours,
+      reposFound: repos.length,
+      blockedCount: blockedIds.size,
+      jobsCreated: result.count,
+    },
     'sweep complete',
   );
   return { reposFound: repos.length, jobsCreated: result.count };
