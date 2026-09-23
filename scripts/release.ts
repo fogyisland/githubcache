@@ -271,6 +271,9 @@ const SCRIPT_EXCLUDE = new Set([
   'load-100-mixed.mjs',        // 80-real + 20-fake mix loader
   '_token-state.ts',           // dev-only token pool inspector
   'verify-ingestion-state.ts', // dev-only ingestion diagnostics
+  // M38 smoke — dev-only Playwright smoke for /admin/system-settings,
+  // not needed on a deploy target.
+  '_m38-smoke-playwright.mjs',
   // one-shot prod-sync SQL the recipient doesn't need on first deploy —
   // they would only use these if migrating from an older version, and
   // we ship a release note per-version explaining when to run them.
