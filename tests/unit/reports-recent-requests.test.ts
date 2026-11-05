@@ -129,20 +129,29 @@ describe('recentRequests', () => {
     }
     const from = new Date(Date.now() - 60 * 60 * 1000);
     const to = new Date(Date.now() + 5_000);
-    const page1 = await recentRequests({ skip: 0, take: 2 }, { from, to });
-    const page2 = await recentRequests({ skip: 2, take: 2 }, { from, to });
-    const page1Mine = page1.rows.filter((r) =>
-      r.repoRequested?.startsWith(`${TEST_REPO_PREFIX}page-`),
-    );
-    const page2Mine = page2.rows.filter((r) =>
-      r.repoRequested?.startsWith(`${TEST_REPO_PREFIX}page-`),
-    );
-    // Both pages together should surface all 5 of our tagged rows.
-    expect(page1Mine.length + page2Mine.length).toBeGreaterThanOrEqual(5);
-    // And no row should appear on both pages.
-    const ids1 = new Set(page1Mine.map((r) => r.id.toString()));
-    for (const r of page2Mine) {
-      expect(ids1.has(r.id.toString())).toBe(false);
+    const take = 2;
+
+    // RequestLog is shared with other test files, so our five rows are not
+    // guaranteed to occupy global positions 0..4. Walk the pages until the
+    // window is exhausted and collect only our prefix. This still exercises
+    // the real skip/take contract: every row appears at most once, and all
+    // five of ours are reachable.
+    const seen = new Set<string>();
+    let pageCount = 0;
+    for (let skip = 0; skip < 500; skip += take) {
+      const page = await recentRequests({ skip, take }, { from, to });
+      pageCount += 1;
+      expect(page.rows.length).toBeLessThanOrEqual(take);
+      for (const row of page.rows) {
+        if (!row.repoRequested?.startsWith(`${TEST_REPO_PREFIX}page-`)) continue;
+        const id = row.id.toString();
+        expect(seen.has(id)).toBe(false);
+        seen.add(id);
+      }
+      if (page.rows.length < take) break;
     }
+
+    expect(seen.size).toBe(5);
+    expect(pageCount).toBeGreaterThan(1);
   });
 });

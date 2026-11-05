@@ -21,16 +21,16 @@ vi.mock('next-intl/server', () => ({
 import { loadPaletteData } from '@/lib/admin/palette-loader';
 
 describe('palette-loader — sections (M30.9 F1, M32.7.7-b)', () => {
-  it('admin sees all 20 sections (18 + M32.7.7-b import + about)', async () => {
+  it('admin sees all 23 sections (20 + M33 refresh-jobs + M35 ingestion-report + M38 system-settings)', async () => {
     const data: PaletteData = await loadPaletteData('admin');
-    expect(data.sections).toHaveLength(20);
+    expect(data.sections).toHaveLength(23);
     const slugs = data.sections.map((s) => s.slug).sort();
     expect(slugs).toEqual([
       'about', 'api-keys', 'api-settings', 'audit', 'dashboard',
       'database', 'email', 'email-log', 'github-tokens',
-      'import', 'ingestion', 'insights', 'providers', 'queries',
-      'queue', 'refresh', 'reports', 'repositories',
-      'users', 'webhooks',
+      'import', 'ingestion', 'ingestion-report', 'insights', 'providers', 'queries',
+      'queue', 'refresh', 'refresh-jobs', 'reports', 'repositories',
+      'system-settings', 'users', 'webhooks',
     ]);
   });
 

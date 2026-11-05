@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll, beforeAll } from 'vitest';
 import { prisma } from '@/lib/db/client';
+import { UserStatus } from '@/lib/db/users';
 
 // Mock next/headers BEFORE the action module loads.
 const headerState = {
@@ -140,7 +141,9 @@ describe('signupAction', () => {
       });
       expect(user).not.toBeNull();
       expect(user!.role).toBe('operator');
-      expect(user!.status).toBe('active');
+      // M31.x replaced the Prisma enum with a numeric Int column:
+      // 0 = active, 2 = disabled. See src/lib/db/users.ts.
+      expect(user!.status).toBe(UserStatus.Active);
       expect(user!.signupSource).toBe('self');
       expect(user!.passwordHash).toBeDefined();
       expect(user!.passwordHash).not.toBe('supersecret1');
