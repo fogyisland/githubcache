@@ -162,26 +162,8 @@ vi.mock('@/lib/auth/session', () => ({
   }),
 }));
 
-vi.mock('@/lib/db/github-tokens', () => ({
-  listAllTokens: async () => ({
-    rows: [
-      {
-        id: 1n,
-        label: 'ci-token-1',
-        tokenHash: 'hash1',
-        tokenFirst4: 'ghp1',
-        tokenLast4: 'wxyz',
-        status: 'active',
-        requestsUsed: 100,
-        requestsLimit: 5000,
-        resetAt: null,
-        lastUsedAt: new Date('2026-08-15T10:30:00Z'),
-        createdAt: new Date('2026-08-01T12:00:00Z'),
-      },
-    ],
-    total: 1,
-  }),
-  getTokenById: async () => ({
+vi.mock('@/lib/db/github-tokens', () => {
+  const safeRow = {
     id: 1n,
     label: 'ci-token-1',
     tokenHash: 'hash1',
@@ -193,8 +175,12 @@ vi.mock('@/lib/db/github-tokens', () => ({
     resetAt: null,
     lastUsedAt: new Date('2026-08-15T10:30:00Z'),
     createdAt: new Date('2026-08-01T12:00:00Z'),
-  }),
-}));
+  };
+  return {
+    listAllTokensSafe: async () => ({ rows: [safeRow], total: 1 }),
+    getTokenById: async () => safeRow,
+  };
+});
 
 vi.mock('@/lib/github/pool', () => ({
   poolHasId: () => true,

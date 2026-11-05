@@ -1,7 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import type { ReactElement } from 'react';
-import { listAllTokens } from '@/lib/db/github-tokens';
+import { listAllTokensSafe } from '@/lib/db/github-tokens';
 import { poolHasId } from '@/lib/github/pool';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { AdminPageHeader } from '@/app/admin/_components/admin-page-header';
@@ -19,7 +19,7 @@ import { TokenActions } from './_components/token-actions';
 const PAGE_SIZE_DEFAULT = 25;
 const PAGE_SIZE_MAX = 200;
 
-type TokenRow = Awaited<ReturnType<typeof listAllTokens>>['rows'][number];
+type TokenRow = Awaited<ReturnType<typeof listAllTokensSafe>>['rows'][number];
 
 /**
  * Admin → GitHub Tokens page (M32.5 redesign).
@@ -51,10 +51,10 @@ export default async function AdminGithubTokensPage({
     : PAGE_SIZE_DEFAULT;
   const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
 
-  const { rows: tokens, total: totalTokens } = await listAllTokens({ skip: offset, take: limit });
+  const { rows: tokens, total: totalTokens } = await listAllTokensSafe({ skip: offset, take: limit });
   // Quota bar needs the full pool (not just the page) so the segments are
   // proportional to the whole. Same PAGE_SIZE_MAX cap as the page itself.
-  const allTokens = await listAllTokens({ skip: 0, take: PAGE_SIZE_MAX });
+  const allTokens = await listAllTokensSafe({ skip: 0, take: PAGE_SIZE_MAX });
   const totalQuotaUsed = allTokens.rows.reduce((a, tok) => a + tok.requestsUsed, 0);
   const totalQuotaLimit = allTokens.rows.reduce((a, tok) => a + tok.requestsLimit, 0);
   const quotaPct =

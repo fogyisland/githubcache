@@ -128,6 +128,10 @@ const schema = z.object({
   // "100% used forever after reset window" staleness, infrequent enough
   // to not generate noise. Operators tune via /admin/api-settings.
   GITHUB_TOKEN_HEALTHCHECK_INTERVAL_MS: positiveIntWithDefault(30 * 60_000),
+  // Bcrypt cost factor for admin password hashing (10–15 sane range).
+  // Cost 12 ≈ 250ms/hash on modern hardware. Lower it in CI only —
+  // production should keep 12+ per OWASP guidance.
+  BCRYPT_COST: z.coerce.number().int().min(4).max(15).default(12),
   // M25 — Optional override for the SMTP_FROM header. Used by the
   // "send test" button so admins can verify a specific sender identity.
   EMAIL_FROM_DEFAULT: z.string().email().optional(),

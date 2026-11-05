@@ -161,9 +161,13 @@ describe('GET /api/admin/github-tokens', () => {
       }),
     );
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { tokens: Array<{ label: string }> };
+    const body = (await res.json()) as {
+      tokens: Array<{ label: string; token?: string }>;
+    };
     const ours = body.tokens.filter((t) => t.label === 'gh-int-seed');
     expect(ours.length).toBe(1);
+    // Security: GET response must never carry the plaintext PAT.
+    expect(ours[0]?.token).toBeUndefined();
   });
 
   it('returns 403 when not authenticated', async () => {

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { cookiesFromRequest } from '@/lib/auth/cookies-from-request';
 import { validateSession } from '@/lib/auth/session';
 import { verifyCsrf } from '@/lib/auth/csrf';
-import { listAllTokens, insertToken } from '@/lib/db/github-tokens';
+import { findTokenByHash, listAllTokensSafe, insertToken } from '@/lib/db/github-tokens';
 import { writeAudit } from '@/lib/audit/writer';
 import { apiError } from '@/lib/api/errors';
 import { reloadPool } from '@/lib/github/pool';
@@ -19,12 +19,14 @@ const PostBody = z.object({
 /**
  * GET /api/admin/github-tokens
  *
- * Returns the list of registered tokens (DB rows). Admin OR operator
- * may list (per spec §9.1). No role restriction at this layer — the
- * page also serves operators.
+ * Returns the list of registered tokens (DB rows, SAFE projection —
+ * the plaintext `token` column is excluded; it must never leave the
+ * server over HTTP even to admins. first4/last4/hash are sufficient for
+ * operator display). Admin OR operator may list (per spec §9.1). No
+ * role restriction at this layer — the page also serves operators.
  *
  * Response codes:
- *   200 — { tokens: GithubToken[] }
+ *   200 — { tokens: SafeGithubToken[] }
  *   403 — not authenticated
  */
 export async function GET(req: Request): Promise<Response> {
@@ -33,7 +35,7 @@ export async function GET(req: Request): Promise<Response> {
   if (!user) {
     return apiError('forbidden', 'forbidden', {}, req);
   }
-  const { rows: tokens } = await listAllTokens({ skip: 0, take: 1000 });
+  const { rows: tokens } = await listAllTokensSafe({ skip: 0, take: 1000 });
   // Serialize BigInt ids to strings (NextResponse.json doesn't handle BigInt)
   return NextResponse.json({
     tokens: tokens.map((t) => ({
@@ -78,9 +80,10 @@ export async function POST(req: Request): Promise<Response> {
     parsed.data.token.length >= 4 ? parsed.data.token.slice(-4) : parsed.data.token;
   const hash = createHash('sha256').update(parsed.data.token).digest('hex');
 
-  // Check for duplicate hash
-  const existing = await listAllTokens({ skip: 0, take: 1000 });
-  const dup = existing.rows.find((t) => t.tokenHash === hash);
+  // Check for duplicate hash — direct unique-index lookup (tokenHash has
+  // a UNIQUE constraint), not a list-scan. The old listAllTokens+find
+  // approach silently missed duplicates beyond 1000 rows.
+  const dup = await findTokenByHash(hash);
   if (dup) {
     return apiError('conflict', 'token already registered', {}, req);
   }
@@ -93,7 +96,7 @@ export async function POST(req: Request): Promise<Response> {
     token: parsed.data.token,
   }).catch((e: unknown) => {
     // Prisma P2002 = unique constraint violation on tokenHash.
-    // Race window: listAllTokens() above checked for an existing hash, but
+    // Race window: findTokenByHash() above checked for an existing hash, but
     // two concurrent POSTs can both pass the check before either inserts.
     // The DB constraint is the source of truth — return 409 in that case.
     if (

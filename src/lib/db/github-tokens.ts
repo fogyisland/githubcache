@@ -27,6 +27,42 @@ export async function listAllTokens(opts: {
   return { rows, total };
 }
 
+/**
+ * Safe projection for any path that ships token rows to a client
+ * (admin API GET, admin page render). Excludes the plaintext `token`
+ * column — the DB stores the PAT for pool auth (M21 threat model), but
+ * it must never leave the server over HTTP.
+ */
+export type SafeGithubToken = Omit<GithubToken, 'token'>;
+
+export async function listAllTokensSafe(opts: {
+  skip: number;
+  take: number;
+}): Promise<{ rows: SafeGithubToken[]; total: number }> {
+  const [rows, total] = await Promise.all([
+    prisma.githubToken.findMany({
+      orderBy: { createdAt: 'desc' },
+      skip: opts.skip,
+      take: opts.take,
+      select: {
+        id: true,
+        label: true,
+        status: true,
+        tokenFirst4: true,
+        tokenLast4: true,
+        tokenHash: true,
+        requestsUsed: true,
+        requestsLimit: true,
+        resetAt: true,
+        lastUsedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.githubToken.count(),
+  ]);
+  return { rows, total };
+}
+
 export const getTokenById = (id: bigint): Promise<GithubToken | null> =>
   prisma.githubToken.findUnique({ where: { id } });
 
