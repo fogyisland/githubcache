@@ -53,8 +53,21 @@ const { bootServer } = await import('./server.js');
 const handle = await bootServer();
 console.log('[bootstrap] server up on port', env.PORT);
 
+// M39 — self-restart support. When the admin restart button is pressed,
+// the route sets __GHC_SELF_RESTART__ before signalling SIGTERM; here we
+// spawn an identical replacement BEFORE shutting down, then exit. Plain
+// manager-initiated stops never set the flag and exit normally.
+const { isSelfRestartRequested, spawnReplacement } = await import(
+  './lib/self-restart.js'
+);
+
 const shutdown = async (signal: string): Promise<void> => {
   console.log('[bootstrap] received', signal);
+  const isSelfRestart = isSelfRestartRequested();
+  if (isSelfRestart) {
+    console.log('[bootstrap] self-restart requested — spawning replacement before exit');
+    spawnReplacement();
+  }
   try {
     await handle.shutdown();
   } catch (e) {

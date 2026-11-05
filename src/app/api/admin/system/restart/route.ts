@@ -130,6 +130,12 @@ function scheduleGracefulExit(): void {
         customExit();
         return;
       }
+      // M39 — request a self-restart: the signal handler in bootstrap.ts
+      // checks this flag and spawns an identical replacement process
+      // BEFORE shutting down (宝塔's restart doesn't reliably re-launch
+      // the process after our graceful exit; PM2 unavailable there).
+      // Must be set BEFORE the SIGTERM is delivered.
+      (globalThis as Record<string, unknown>).__GHC_SELF_RESTART__ = '1';
       process.kill(process.pid, 'SIGTERM');
     } catch (e) {
       logger.error(
