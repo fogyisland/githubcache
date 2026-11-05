@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import next from 'next';
 import { env } from '@/lib/config/env';
@@ -47,6 +47,58 @@ interface ServerHandle {
   server: ReturnType<typeof createServer>;
   scheduler: { stop(): void };
   shutdown(): Promise<void>;
+}
+
+/**
+ * M39 — Listen with EADDRINUSE retry.
+ *
+ * Rationale: the 宝塔 Node project manager's "restart" runs
+ * stop → start back-to-back. Our graceful shutdown (SIGTERM → flush
+ * pool quota → close Prisma → "shutdown complete") takes hundreds of
+ * milliseconds to a few seconds; if the manager starts the new process
+ * inside that window, the old process still holds the port and the new
+ * process dies with EADDRINUSE — the "stopped but never started"
+ * symptom. Instead of failing, wait briefly and re-attempt the bind
+ * until the previous owner releases it.
+ *
+ * Retry policy: 1s delay between attempts, up to EADDRINUSE_RETRIES
+ * attempts total. EACCES and other bind errors are fatal immediately —
+ * retrying a permission problem is pointless noise.
+ */
+const EADDRINUSE_RETRY_DELAY_MS = 1_000;
+const EADDRINUSE_RETRIES = 10;
+
+function listenWithRetry(server: Server, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let attemptsLeft = EADDRINUSE_RETRIES;
+    const tryListen = (): void => {
+      server.once('error', onError);
+      server.listen(port, onListening);
+    };
+    const onListening = (): void => {
+      server.removeListener('error', onError);
+      resolve();
+    };
+    const onError = (err: NodeJS.ErrnoException): void => {
+      server.removeListener('error', onError);
+      server.close();
+      if (err.code === 'EADDRINUSE' && attemptsLeft > 0) {
+        attemptsLeft -= 1;
+        logger.warn(
+          {
+            port,
+            attemptsLeft,
+            retryInMs: EADDRINUSE_RETRY_DELAY_MS,
+          },
+          'port still held by the previous process — retrying listen (EADDRINUSE)',
+        );
+        setTimeout(tryListen, EADDRINUSE_RETRY_DELAY_MS);
+        return;
+      }
+      reject(err);
+    };
+    tryListen();
+  });
 }
 
 /**
@@ -127,12 +179,11 @@ export async function bootServer(): Promise<ServerHandle> {
   const scheduler = dbReady ? startScheduler() : { stop: () => undefined };
 
   const server = createServer((req, res) => handle(req, res));
-  await new Promise<void>((resolve) => {
-    server.listen(env.PORT, () => {
-      logger.info({ port: env.PORT, mode: dbReady ? 'full' : 'setup' }, 'listening');
-      resolve();
-    });
-  });
+  // M39 — EADDRINUSE retry instead of a hard crash: survives process
+  // managers that start the replacement before the old process has
+  // released the port (宝塔 stop→start race).
+  await listenWithRetry(server, env.PORT);
+  logger.info({ port: env.PORT, mode: dbReady ? 'full' : 'setup' }, 'listening');
 
   return {
     server,
