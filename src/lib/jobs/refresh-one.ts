@@ -182,15 +182,31 @@ async function refreshCore(job: RefreshJob): Promise<RefreshJobResult> {
   // Count prior successful refreshes for the aging policy. Done before the
   // fetch so the scheduling decision is based on the count BEFORE this run.
   // M31 — key on owner/name (works whether or not the Repository row exists).
-  const refreshCount = await prisma.refreshJob.count({
+  // M39 perf — the aging policy only distinguishes 0 / 1 / >=2 (aging.ts
+  // successDelay), so a COUNT over the whole table is overkill. Reading
+  // the last 2 done rows (covered by idx_refresh_jobs_owner_name_status)
+  // gives the same tier with a bounded, indexed query.
+  const recentDoneRows = await prisma.refreshJob.findMany({
     where: { owner: job.owner, name: job.name, status: 'done' },
+    orderBy: { scheduledFor: 'desc' },
+    take: 2,
+    select: { id: true },
   });
+  const refreshCount = recentDoneRows.length;
 
-  // Hot-bump override: lots of recent queries → keep refresh cadence tight.
+  // M39 perf — hot-bump override replaces the 24h request_log COUNT
+  // (previously a full-table scan per fetch) with a bounded probe: did
+  // this repo receive more than HOT_BUMP_PROBE queries in the last
+  // 24h? Indexed by idx_request_log_repo_requested, take 11 + 1 so we
+  // only ever read 11 rows regardless of real popularity.
+  const HOT_BUMP_PROBE = 11;
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const recentQueryCount24h = await prisma.requestLog.count({
+  const recentQueries = await prisma.requestLog.findMany({
     where: { repoRequested: `${job.owner}/${job.name}`, createdAt: { gte: since } },
+    select: { id: true },
+    take: HOT_BUMP_PROBE,
   });
+  const recentQueryCount24h = recentQueries.length >= HOT_BUMP_PROBE ? 11 : recentQueries.length;
 
   try {
     const result = await fetchRepoCore(job.owner, job.name, repo?.etag ?? undefined);

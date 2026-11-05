@@ -550,6 +550,44 @@ async function insertMigrationRow(client: PrismaClient, name: string): Promise<v
 }
 
 /**
+ * M39 perf — indexes the CREATE TABLE statements above miss (they were
+ * added to schema.prisma + a migration after the 1.0 baseline shipped).
+ * Fresh installs apply these right after table creation so a wizard-built
+ * DB is equivalent to a `prisma migrate deploy` run. Idempotent per
+ * statement: CREATE INDEX has no IF NOT EXISTS in MySQL 5.7, so failures
+ * for already-existing indexes (duplicate key name, error 1061) are
+ * swallowed — any other error rethrows.
+ */
+const POST_CREATE_INDEX_STATEMENTS: readonly string[] = [
+  `CREATE INDEX \`idx_repositories_fetch_status\` ON \`repositories\` (\`fetch_status\`)`,
+  `CREATE INDEX \`idx_repositories_last_fetched_at\` ON \`repositories\` (\`last_fetched_at\`)`,
+  `CREATE INDEX \`idx_repositories_created_at\` ON \`repositories\` (\`created_at\`)`,
+  `CREATE INDEX \`idx_request_log_repo_requested\` ON \`request_log\` (\`repo_requested\`, \`created_at\`)`,
+  `CREATE INDEX \`idx_refresh_jobs_owner_name_status\` ON \`refresh_jobs\` (\`owner\`, \`name\`, \`status\`)`,
+  `CREATE INDEX \`idx_refresh_jobs_status_updated\` ON \`refresh_jobs\` (\`status\`, \`updated_at\`)`,
+];
+
+async function applyPostCreateIndexesWith(client: PrismaClient): Promise<number> {
+  let applied = 0;
+  for (const stmt of POST_CREATE_INDEX_STATEMENTS) {
+    try {
+      await client.$executeRawUnsafe(stmt);
+      applied += 1;
+    } catch (e: unknown) {
+      // MySQL error 1061 = duplicate key name — index already exists.
+      const isDuplicateIndex =
+        e instanceof Error &&
+        'code' in e &&
+        (e as { code?: unknown }).code === '1061';
+      if (!isDuplicateIndex) {
+        throw e;
+      }
+    }
+  }
+  return applied;
+}
+
+/**
  * Public entry: ensure schema exists + migrations are marked applied.
  *
  * Returns `{ createdTables: number, markedMigrations: number, alreadyInitialized: boolean }`.
@@ -571,6 +609,7 @@ export async function ensureFreshSchema(): Promise<InitSchemaResult> {
       createdTables += 1;
     }
   }
+  await applyPostCreateIndexesWith(prisma);
   await ensureMigrationsTable();
   await wipeMigrationHistory();
   const markedMigrations = await markMigrationsApplied();
@@ -588,6 +627,7 @@ export async function ensureFreshSchemaWith(
       createdTables += 1;
     }
   }
+  await applyPostCreateIndexesWith(client);
   await ensureMigrationsTableWith(client);
   await wipeMigrationHistoryWith(client);
   const markedMigrations = await markMigrationsAppliedWith(client);

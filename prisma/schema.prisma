@@ -58,6 +58,10 @@ model Repository {
   branches RepoBranch[]
 
   @@unique([owner, name])
+  // M39 perf — admin list filters + staleness sweeps query these.
+  @@index([fetchStatus])
+  @@index([lastFetchedAt])
+  @@index([createdAt])
   @@map("repositories")
 }
 
@@ -228,6 +232,8 @@ model RequestLog {
   @@index([createdAt])
   @@index([apiKeyId, createdAt])
   @@index([errorKind, createdAt], name: "idx_request_log_error_kind")
+  // M39 perf — refresh-one.ts hot-path COUNT per repo fetch.
+  @@index([repoRequested, createdAt], name: "idx_request_log_repo_requested")
   @@map("request_log")
 }
 
@@ -288,6 +294,10 @@ model RefreshJob {
   @@index([owner, name])
   @@index([status, scheduledFor])
   @@index([status, priority])
+  // M39 perf — refresh-one.ts nextDelay tiers query done-count per repo;
+  // scheduler + /admin/refresh-jobs filter by status+updatedAt.
+  @@index([owner, name, status], name: "idx_refresh_jobs_owner_name_status")
+  @@index([status, updatedAt], name: "idx_refresh_jobs_status_updated")
   @@map("refresh_jobs")
 }
 

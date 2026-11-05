@@ -7,6 +7,7 @@ import { runDailyReportTick } from './cron-daily-report';
 import { runWeeklyReportTick } from './cron-weekly-report';
 import { runPruneGithubEventsTick } from './cron-prune-events';
 import { runPruneRequestLogTick } from './cron-prune-request-log';
+import { runPruneRefreshJobsTick } from './cron-prune-refresh-jobs';
 import {
   pauseRefreshTick,
   resumeRefreshTick,
@@ -148,6 +149,15 @@ export function startScheduler(): SchedulerHandle {
     });
   }, env.PRUNE_REQUEST_LOG_INTERVAL_MS);
   pruneRequestLogInterval.unref?.();
+
+  // M39 perf — prune refresh_jobs terminal rows (done >7d, failed >14d).
+  // 00:25..00:29 UTC window (after the other prunes).
+  const pruneRefreshJobsInterval = setInterval(() => {
+    runPruneRefreshJobsTick().catch((e: unknown) => {
+      logger.error({ err: e }, 'prune refresh_jobs tick failed');
+    });
+  }, env.PRUNE_REQUEST_LOG_INTERVAL_MS);
+  pruneRefreshJobsInterval.unref?.();
 
   // Don't keep the process alive solely for these timers (in case Next.js exits)
   sweepIntervals.forEach((i) => i.unref?.());
