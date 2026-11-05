@@ -383,6 +383,17 @@ const CREATE_TABLE_STATEMENTS: ReadonlyArray<string> = [
     PRIMARY KEY (\`id\`),
     CONSTRAINT \`repo_branches_repository_id_fkey\` FOREIGN KEY (\`repository_id\`) REFERENCES \`repositories\`(\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+
+  // system_settings — M38 (DB-backed site chrome: site_name / site_url).
+  // Mirrors prisma/migrations/20260920211946_add_system_settings. Kept in
+  // sync so a fresh-install wizard (which uses ensureFreshSchema, not
+  // `prisma migrate deploy`) creates every table the runtime queries.
+  `CREATE TABLE IF NOT EXISTS \`system_settings\` (
+    \`key\` VARCHAR(64) NOT NULL,
+    \`value\` TEXT NOT NULL,
+    \`updated_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`key\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
 ];
 
 /**

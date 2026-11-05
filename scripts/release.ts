@@ -394,9 +394,28 @@ USB — whatever you have), then run:
 
 \`\`\`bash
 cd githubcache
-npm ci --omit=dev
+npm ci                 # devDeps are required for the build step
+npx prisma generate    # writes node_modules/.prisma/client from schema.prisma
+npm run build
+npm prune --omit=dev   # trim devDeps; keeps the generated client + runtime deps
 NODE_ENV=production npm run start:server
 \`\`\`
+
+> **Why \`prisma generate\` explicitly?** \`npm ci\` installs the Prisma
+> client stub but does not reliably run the generator against this
+> schema. Without it \`next build\` fails with
+> \`Module '"@prisma/client"' has no exported member 'Theme'\`.
+>
+> **Why \`npm prune\` instead of a second \`npm ci --omit=dev\`?** A second
+> \`npm ci\` wipes \`node_modules\` and takes the generated Prisma client
+> with it. \`npm prune --omit=dev\` removes only devDependencies and
+> leaves the generated client in place. \`tsx\` (launcher), \`dotenv\`
+> (\`.env\` loader) and \`prisma\` (migration CLI) are regular
+> dependencies, so they survive the prune.
+>
+> **Upgrading an existing install?** Delete the stale build first:
+> \`rm -rf .next && npm run build\`. Stale chunks can ship
+> \`react-dom.development\` and cause React \`startTime\` render errors.
 
 Then open the service in a browser. The middleware redirects every
 request to \`/init\` until the wizard completes. The wizard (3 steps):
@@ -550,11 +569,10 @@ function main(): void {
   console.log(`  rsync -av --delete release/${releaseDirName}/  user@server:/opt/${releaseDirName}/`);
   console.log(`\nOn the server:`);
   console.log(`  cd ${releaseDirName}`);
-  console.log(`  npm ci --omit=dev`);
-  console.log(`  npm run build       # ALWAYS delete .next first if upgrading:`);
-  console.log(`                     #   rm -rf .next && npm run build`);
-  console.log(`                     # Stale .next/ chunks can ship react-dom.development`);
-  console.log(`                     # and cause React 'startTime' render errors in the browser.`);
+  console.log(`  npm ci                 # devDeps needed for the build`);
+  console.log(`  npx prisma generate    # REQUIRED before build`);
+  console.log(`  rm -rf .next && npm run build`);
+  console.log(`  npm prune --omit=dev   # keeps generated client + runtime deps`);
   console.log(`  NODE_ENV=production npm run start:server`);
   console.log(`  # Browser: hard-refresh (Ctrl+Shift+R) to clear stale chunks`);
 }
