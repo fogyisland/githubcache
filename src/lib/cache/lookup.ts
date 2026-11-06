@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db/client';
 import { getRepoMetadata } from '@/lib/cache/read';
 import { nextDueForStatus } from '@/lib/scheduler/aging';
 import { env } from '@/lib/config/env';
-import { estimateExpectedAt, getQueueDepth, getMedianFetchMs } from '@/lib/cache/eta';
+import { estimateExpectedAt, getEtaProbes } from '@/lib/cache/eta';
 
 export interface ResultOk {
   canonical: string;
@@ -185,7 +185,11 @@ async function enqueueRefresh(owner: string, name: string): Promise<{
   // After commit, fetch the depth / median with the post-create row
   // visible. Same shape as before — existing callers don't care whether
   // the row came from an existing match or a fresh insert.
-  const [depth, median] = await Promise.all([getQueueDepth(), getMedianFetchMs()]);
+  // M39 perf — one cached probe pair (60s TTL) instead of two aggregate
+  // queries per cache miss. The new row we just enqueued is inside the
+  // pending count either way once the cache refreshes; ETA is an
+  // estimate, ±1 row is noise.
+  const { depth, median } = await getEtaProbes();
   return {
     queuedAt: enqueueResult.queuedAt,
     scheduledFor: enqueueResult.scheduledFor,

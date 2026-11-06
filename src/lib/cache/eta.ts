@@ -60,8 +60,44 @@ export async function getMedianFetchMs(): Promise<number> {
             NULLIF(COUNT(*), 0) / 1000 AS median_ms
        FROM refresh_jobs
       WHERE status = 'done'
-        AND updated_at >= (NOW() - INTERVAL 24 HOUR)`,
+        AND updated_at >= (UTC_TIMESTAMP(6) - INTERVAL 24 HOUR)`,
   );
   const v = rows[0]?.median_ms;
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+
+// ─── M39 perf: 60s TTL cache for the two aggregation probes ───────────
+// lookupRepo previously ran getQueueDepth (COUNT over refresh_jobs) +
+// getMedianFetchMs (24h aggregation) on EVERY cache miss. Under a busy
+// miss storm that's hundreds of aggregate queries per minute answering
+// with near-identical numbers. Both are now cached for 60s.
+
+const PROBE_TTL_MS = 60_000;
+
+interface ProbeCache {
+  depth: number;
+  median: number;
+  fetchedAt: number;
+}
+const g = globalThis as { __ghcEtaProbe?: ProbeCache };
+
+/**
+ * Both probes in one call, served from a 60s TTL cache. Returns
+ * { depth, median } — the same pair lookupRepo consumers with
+ * Promise.all([getQueueDepth(), getMedianFetchMs()]) used to build.
+ */
+export async function getEtaProbes(): Promise<{ depth: number; median: number }> {
+  const cached = g.__ghcEtaProbe;
+  if (cached && Date.now() - cached.fetchedAt < PROBE_TTL_MS) {
+    return { depth: cached.depth, median: cached.median };
+  }
+  const [depth, median] = await Promise.all([getQueueDepth(), getMedianFetchMs()]);
+  g.__ghcEtaProbe = { depth, median, fetchedAt: Date.now() };
+  return { depth, median };
+}
+
+/** Test hook — clears the probe cache. */
+export function __resetEtaProbeCacheForTests(): void {
+  delete g.__ghcEtaProbe;
 }

@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
+import { logger } from '@/lib/logger';
 import { createHash } from 'crypto';
 import { lookupRepo } from '@/lib/cache/lookup';
 import { checkApiKeyHourlyLimit } from '@/lib/rate-limit/bucket';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
+import { touchApiKeyLastUsedAt } from '@/lib/api-keys/last-used-throttle';
 import { recordRequest, classifyError } from '@/lib/db/request-log';
 import { prisma } from '@/lib/db/client';
 import { env } from '@/lib/config/env';
 import { apiError } from '@/lib/api/errors';
 import { clientIpFromHeaders } from '@/lib/http/client-ip';
-import { logger } from '@/lib/logger';
 
 interface RouteContext {
   // Next.js 15 ships `params` as a Promise — must be awaited before
@@ -74,10 +75,8 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
     );
   }
 
-  // 3. Fire-and-forget lastUsedAt update.
-  void prisma.apiKey
-    .update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } })
-    .catch((e: unknown) => logger.error({ err: e }, 'lastUsedAt update failed'));
+  // 3. Fire-and-forget lastUsedAt update — throttled to 1 write/min/key (M39 perf).
+  touchApiKeyLastUsedAt(apiKey.id);
 
   // 4. Lookup the repo (cache hit / miss → GitHub fetch, M20).
   const result = await lookupRepo(owner, name);

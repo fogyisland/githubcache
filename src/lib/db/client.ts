@@ -17,7 +17,13 @@ import { PrismaClient } from '@prisma/client';
 // `@/lib/db/repositories` which calls prisma.user.findFirst etc — those
 // hit the Proxy once per call, acceptable overhead.
 
-let realClient: PrismaClient | null = null;
+// M39 perf — pin to globalThis (same pattern as pool.ts __ghcPool,
+// M32.7): without the pin, Next.js dev HMR and webpack split-chunks
+// route-worker isolation can construct MULTIPLE PrismaClients per
+// process, each with its own connection pool (32 slots each) and query
+// engine. Production is single-process so the pin is harmless there.
+const g = globalThis as { __ghcPrismaClient?: PrismaClient };
+let realClient: PrismaClient | null = g.__ghcPrismaClient ?? null;
 
 function ensureClient(): PrismaClient {
   if (realClient) return realClient;
@@ -39,6 +45,7 @@ function ensureClient(): PrismaClient {
   }
   process.env.DATABASE_URL = url.toString();
   realClient = new PrismaClient({ log: ['error', 'warn'] });
+  g.__ghcPrismaClient = realClient;
   return realClient;
 }
 

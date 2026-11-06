@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
+import { logger } from '@/lib/logger';
 import { createHash } from 'crypto';
 import { parseNodes } from '@/lib/cache/parser';
 import { lookupRepo, type QueryResult } from '@/lib/cache/lookup';
 import { prisma } from '@/lib/db/client';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
+import { touchApiKeyLastUsedAt } from '@/lib/api-keys/last-used-throttle';
 import { recordRequest } from '@/lib/db/request-log';
 import { checkRateLimit } from '@/lib/rate-limit/bucket';
 import { apiError } from '@/lib/api/errors';
-import { logger } from '@/lib/logger';
 
 export async function POST(req: Request): Promise<Response> {
   const start = Date.now();
@@ -41,10 +42,8 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  // 3. Fire-and-forget lastUsedAt update
-  void prisma.apiKey
-    .update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } })
-    .catch((e: unknown) => logger.error({ err: e }, 'lastUsedAt update failed'));
+  // 3. Fire-and-forget lastUsedAt update — throttled to 1 write/min/key (M39 perf).
+  touchApiKeyLastUsedAt(apiKey.id);
 
   // 4. Parse body
   let body: unknown;

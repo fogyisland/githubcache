@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { prisma } from '@/lib/db/client';
-import { recordRequest } from '@/lib/db/request-log';
+import { recordRequest, __flushRequestLogForTests } from '@/lib/db/request-log';
 import { recentRequests } from '@/lib/reports/queries';
 import { generateApiKey } from '@/lib/api-keys/generate';
 import { hashPassword } from '@/lib/auth/password';
@@ -72,6 +72,7 @@ describe('recentRequests', () => {
       statusCode: 200,
       repoRequested: `${TEST_REPO_PREFIX}v1`,
     });
+    await __flushRequestLogForTests();
     const from = new Date(Date.now() - 60 * 60 * 1000);
     const to = new Date(Date.now() + 5_000);
     const { rows, total } = await recentRequests({ skip: 0, take: 50 }, { from, to });
@@ -102,6 +103,7 @@ describe('recentRequests', () => {
       statusCode: 200,
       repoRequested: `${TEST_REPO_PREFIX}auth`,
     });
+    await __flushRequestLogForTests();
     // Insert a row that points at a non-existent apiKeyId to exercise the
     // "(deleted)" fallback. We can't delete the row after the FK is
     // checked at insert time, so this just confirms the fallback path
@@ -126,6 +128,7 @@ describe('recentRequests', () => {
         statusCode: 200,
         repoRequested: `${TEST_REPO_PREFIX}page-${i}`,
       });
+      await __flushRequestLogForTests();
     }
     const from = new Date(Date.now() - 60 * 60 * 1000);
     const to = new Date(Date.now() + 5_000);

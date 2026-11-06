@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db/client';
+import { logger } from '@/lib/logger';
 import type { RequestLog } from '@prisma/client';
 
 /**
@@ -89,17 +90,114 @@ export interface RecordRequestArgs {
 }
 
 export async function recordRequest(args: RecordRequestArgs): Promise<RequestLog> {
-  return prisma.requestLog.create({
-    data: {
-      endpoint: args.endpoint,
-      cacheHit: args.cacheHit,
-      durationMs: args.durationMs,
-      statusCode: args.statusCode,
-      ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
-      ...(args.repoRequested !== undefined ? { repoRequested: args.repoRequested } : {}),
-      ...(args.ip !== undefined ? { ip: args.ip } : {}),
-      lastError: args.lastError ?? null,
-      errorKind: args.errorKind ?? null,
-    },
+  // M39 perf — buffer instead of per-call INSERT. The returned RequestLog
+  // is a synthetic stub (callers only fire-and-forget; none read it back).
+  const st = state();
+  st.rows.push({
+    endpoint: args.endpoint,
+    cacheHit: args.cacheHit,
+    durationMs: args.durationMs,
+    statusCode: args.statusCode,
+    ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
+    ...(args.repoRequested !== undefined ? { repoRequested: args.repoRequested } : {}),
+    ...(args.ip !== undefined ? { ip: args.ip } : {}),
+    lastError: args.lastError ?? null,
+    errorKind: args.errorKind ?? null,
   });
+  if (st.rows.length >= FLUSH_SIZE) {
+    void flushNow().catch(() => undefined); // logged inside flushNow
+  } else if (!st.timer) {
+    st.timer = setTimeout(() => {
+      st.timer = null;
+      void flushNow().catch(() => undefined);
+    }, FLUSH_INTERVAL_MS);
+    st.timer.unref?.(); // never keep the process alive for analytics
+  }
+  return {} as RequestLog;
+}
+
+// ─── M39 perf: batched write buffer ────────────────────────────────────
+// recordRequest fires 1-6 times per API request; each was an individual
+// INSERT. Buffer rows in memory and flush on N rows or T ms via one
+// createMany. Fire-and-forget callers keep their contract: the promise
+// resolves when the row is BUFFERED, not durably written — acceptable
+// for analytics (a crash loses <2s of rows; the /admin/ingestion-report
+// aggregations tolerate it).
+
+const FLUSH_SIZE = 25;
+const FLUSH_INTERVAL_MS = 2_000;
+
+interface BufferedRow {
+  endpoint: string;
+  cacheHit: boolean;
+  durationMs: number;
+  statusCode: number;
+  apiKeyId?: bigint;
+  repoRequested?: string;
+  ip?: string;
+  lastError: string | null;
+  errorKind: string | null;
+}
+
+let buffer: BufferedRow[] = [];
+// Pinned to globalThis (same pattern as __ghcPool, M32.7) so Next.js dev
+// HMR / webpack split-chunks isolation doesn't fork the buffer across
+// module instances.
+interface BufferState {
+  rows: BufferedRow[];
+  timer: NodeJS.Timeout | null;
+}
+const globalState = globalThis as { __ghcRequestLogBuffer?: BufferState };
+function state(): BufferState {
+  if (!globalState.__ghcRequestLogBuffer) {
+    globalState.__ghcRequestLogBuffer = { rows: [], timer: null };
+  }
+  return globalState.__ghcRequestLogBuffer;
+}
+
+async function flushNow(): Promise<void> {
+  const st = state();
+  if (st.timer) {
+    clearTimeout(st.timer);
+    st.timer = null;
+  }
+  const rows = st.rows;
+  st.rows = [];
+  if (rows.length === 0) return;
+  try {
+    await prisma.requestLog.createMany({
+      data: rows.map((r) => ({
+        endpoint: r.endpoint,
+        cacheHit: r.cacheHit,
+        durationMs: r.durationMs,
+        statusCode: r.statusCode,
+        ...(r.apiKeyId !== undefined ? { apiKeyId: r.apiKeyId } : {}),
+        ...(r.repoRequested !== undefined ? { repoRequested: r.repoRequested } : {}),
+        ...(r.ip !== undefined ? { ip: r.ip } : {}),
+        lastError: r.lastError,
+        errorKind: r.errorKind,
+      })),
+    });
+  } catch (e) {
+    // Analytics rows are best-effort — never crash the request path,
+    // but never swallow silently either.
+    logger.error(
+      { err: (e as Error).message, dropped: rows.length },
+      'request_log: batched flush failed — rows dropped',
+    );
+  }
+}
+
+/** Test hook — flush pending rows immediately and return the count written. */
+export async function __flushRequestLogForTests(): Promise<number> {
+  const before = state().rows.length;
+  await flushNow();
+  return before;
+}
+
+/** Test hook — reset buffer state (prevents cross-test timer leaks). */
+export function __resetRequestLogBufferForTests(): void {
+  const st = state();
+  if (st.timer) clearTimeout(st.timer);
+  globalState.__ghcRequestLogBuffer = { rows: [], timer: null };
 }

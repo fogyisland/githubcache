@@ -4,7 +4,7 @@ import { POST as postLogin } from '@/app/api/admin/auth/login/route';
 import { GET as getReports } from '@/app/api/admin/reports/route';
 import { hashPassword } from '@/lib/auth/password';
 import { prisma } from '@/lib/db/client';
-import { recordRequest } from '@/lib/db/request-log';
+import { recordRequest, __flushRequestLogForTests } from '@/lib/db/request-log';
 import { generateApiKey } from '@/lib/api-keys/generate';
 
 const TEST_EMAIL_PREFIX = 'admin-reports-';
@@ -95,6 +95,7 @@ beforeAll(async () => {
     statusCode: 200,
     repoRequested: 'admin-reports-test/repo',
   });
+  await __flushRequestLogForTests();
 
   // Login admin
   const adminLogin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);

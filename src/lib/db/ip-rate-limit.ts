@@ -31,14 +31,21 @@ async function withDeadlockRetry<T>(
 
 /**
  * Atomic increment of the per-IP rate-limit bucket. See incrementBucket
- * (rate-limit.ts) for the full single-statement-upsert + same-connection
- * read concurrency model.
+ * (rate-limit.ts) for the full upsert + same-connection read concurrency
+ * model (single transaction, tight 5s timeout).
  */
 export async function incrementIpBucket(ip: string, windowStart: Date): Promise<number> {
+  // M39 perf — same de-transaction as incrementBucket (rate-limit.ts):
+  // two autocommit statements on one connection instead of an
+  // interactive $transaction with 30s timeouts.
+  const now = new Date();
+  // M39 — same shape as incrementBucket (rate-limit.ts): one
+  // interactive transaction pinning a single pooled connection, tight
+  // timeouts. See that file for why LAST_INSERT_ID(expr) autocommit
+  // was rejected (connection-pool split).
   return withDeadlockRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const now = new Date();
         await tx.$executeRaw`
           INSERT INTO ip_rate_limit_buckets
             (ip, window_start, count, created_at, updated_at)
@@ -60,12 +67,10 @@ export async function incrementIpBucket(ip: string, windowStart: Date): Promise<
         }
         return row.count;
       },
-      {
-        maxWait: 30_000,
-        timeout: 30_000,
-      },
+      { maxWait: 2_000, timeout: 5_000 },
     ),
   );
+
 }
 
 /**

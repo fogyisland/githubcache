@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { prisma } from '@/lib/db/client';
-import { recordRequest } from '@/lib/db/request-log';
+import { recordRequest, __flushRequestLogForTests } from '@/lib/db/request-log';
 import {
   totalRequests,
   cacheHitRate,
@@ -115,6 +115,8 @@ describe('reports queries', () => {
       statusCode: 200,
       repoRequested: `${TEST_REPO_PREFIX}in1`,
     });
+
+    await __flushRequestLogForTests();
     await recordRequest({
       endpoint: '/v1/test',
       cacheHit: false,
@@ -122,6 +124,8 @@ describe('reports queries', () => {
       statusCode: 200,
       repoRequested: `${TEST_REPO_PREFIX}in2`,
     });
+    // Flush the second recordRequest row before asserting.
+    await __flushRequestLogForTests();
     // Insert an out-of-window row by directly manipulating created_at
     await prisma.requestLog.create({
       data: {

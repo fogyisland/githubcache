@@ -46,10 +46,12 @@ async function withDeadlockRetry<T>(
  *
  *   SELECT count FROM rate_limit_buckets WHERE api_key_id = ?
  *
- * Both statements run on the same Prisma connection (not inside an
- * explicit `$transaction`). Each call is a single round-trip that holds
- * the connection for ~1ms: no pool-queue starvation under 100-concurrent
- * load, and no `transaction_timeout` (`P2028`) errors.
+ * Both statements run inside one interactive transaction so they share
+ * a single pooled connection (M39: an autocommit LAST_INSERT_ID(expr)
+ * variant was measured broken — the follow-up SELECT can land on a
+ * different pooled connection). Timeouts tightened 30s → 5s; each call
+ * holds the connection for ~1ms: no pool-queue starvation under
+ * 100-concurrent load, and no `transaction_timeout` (`P2028`).
  *
  * Semantics under MySQL's default REPEATABLE READ:
  *   - The upsert is a single atomic statement: it acquires a brief
@@ -76,10 +78,20 @@ export async function incrementBucket(
   // the SQL itself is window-agnostic (it just stores whatever the caller
   // computed). Documented here so the next reader doesn't try to thread
   // it through the raw query.
+
+  const now = new Date();
+  // M39 perf — MySQL has no INSERT...RETURNING, so the count needs a
+  // second statement. LAST_INSERT_ID(expr) was tried and is unsafe here:
+  // Prisma's pool may run $executeRaw and $queryRaw on DIFFERENT pooled
+  // connections, and LAST_INSERT_ID() is connection-scoped (measured:
+  // it leaked an unrelated auto-increment id). So keep both statements
+  // in one interactive transaction — the transaction pins a single
+  // connection, making the SELECT observe our committed upsert — but
+  // with tight timeouts (was 30s; a 2-statement tx needs <100ms) so a
+  // stuck call can't hold a pool slot long.
   return withDeadlockRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const now = new Date();
         await tx.$executeRaw`
           INSERT INTO rate_limit_buckets
             (api_key_id, window_start, count, created_at, updated_at)
@@ -101,14 +113,10 @@ export async function incrementBucket(
         }
         return row.count;
       },
-      {
-        // 30s gives ample headroom for the 100-concurrent test; the
-        // pool ceiling is bumped to 32 in client.ts.
-        maxWait: 30_000,
-        timeout: 30_000,
-      },
+      { maxWait: 2_000, timeout: 5_000 },
     ),
   );
+
 }
 
 /**
