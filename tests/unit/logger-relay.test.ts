@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 type FetchCall = { url: string; init: RequestInit };
 
 const RELAY_ENV_KEYS = [
+  'LOG_RELAY_ENABLED',
   'LOG_RELAY_URL',
   'LOG_RELAY_LEVEL',
   'LOG_RELAY_BATCH_SIZE',
@@ -49,14 +50,32 @@ describe('logger HTTP relay', () => {
     fetchCalls.length = 0;
   });
 
-  it('does not relay when LOG_RELAY_URL is unset (default behavior preserved)', async () => {
+  it('does not relay when LOG_RELAY_ENABLED is not "true" — even with a URL set', async () => {
     fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       fetchCalls.push({ url, init });
       return new Response('{}', { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const { logger } = await loadWithEnv({ LOG_PRETTY: 'false' });
+    const { logger } = await loadWithEnv({
+      LOG_RELAY_URL: 'http://collector.test/logs', // URL present…
+      LOG_PRETTY: 'false',                          // …but switch off (default)
+    });
     logger.info({ hello: 'world' }, 'relay-off test');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  it('does not relay when LOG_RELAY_ENABLED=true but URL is missing', async () => {
+    fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      fetchCalls.push({ url, init });
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { logger } = await loadWithEnv({
+      LOG_RELAY_ENABLED: 'true', // switch on…
+      LOG_PRETTY: 'false',       // …but no URL
+    });
+    logger.info({ hello: 'world' }, 'relay-no-url test');
     await new Promise((r) => setTimeout(r, 150));
     expect(fetchCalls).toHaveLength(0);
   });
@@ -68,6 +87,7 @@ describe('logger HTTP relay', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const { logger } = await loadWithEnv({
+      LOG_RELAY_ENABLED: 'true',
       LOG_RELAY_URL: 'http://collector.test/logs',
       LOG_RELAY_SHARED_SECRET: 's3cret',
       LOG_RELAY_FLUSH_INTERVAL_MS: '100',
@@ -100,6 +120,7 @@ describe('logger HTTP relay', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const { logger } = await loadWithEnv({
+      LOG_RELAY_ENABLED: 'true',
       LOG_RELAY_URL: 'http://collector.test/logs',
       LOG_RELAY_LEVEL: 'info',
       LOG_RELAY_FLUSH_INTERVAL_MS: '100',
@@ -128,6 +149,7 @@ describe('logger HTTP relay', () => {
       .spyOn(process.stdout, 'write')
       .mockImplementation(() => true);
     const { logger } = await loadWithEnv({
+      LOG_RELAY_ENABLED: 'true',
       LOG_RELAY_URL: 'http://collector.test/logs',
       LOG_RELAY_FLUSH_INTERVAL_MS: '100',
       LOG_PRETTY: 'false',

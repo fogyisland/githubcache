@@ -20,8 +20,10 @@ const prettyEnv = process.env.LOG_PRETTY;
 const usePretty = prettyEnv === undefined ? isDev : prettyEnv !== 'false';
 
 // ─── M39 — optional HTTP log relay ─────────────────────────────────────
-// When LOG_RELAY_URL is set, every log line is ALSO POSTed there as a
-// newline-delimited JSON batch (pino NDJSON, one JSON object per line).
+// Explicit switch: LOG_RELAY_ENABLED=true turns the relay ON. When on,
+// every log line is ALSO POSTed to LOG_RELAY_URL as a newline-delimited
+// JSON batch (pino NDJSON, one JSON object per line). Default is OFF —
+// a URL alone does nothing, so a stale URL in .env never leaks logs.
 // Designed for a simple collector endpoint (self-hosted HTTP syslog,
 // n8n/钉钉/Telegram gateway, another Node process writing to a file).
 // Delivery is fire-and-forget: relay failures never block or crash the
@@ -29,13 +31,15 @@ const usePretty = prettyEnv === undefined ? isDev : prettyEnv !== 'false';
 // the local stream only (no recursion into the relay itself).
 //
 // Config (all optional, .env):
-//   LOG_RELAY_URL               — POST target; unset = relay disabled
+//   LOG_RELAY_ENABLED           — "true" = relay on; anything else = off (default)
+//   LOG_RELAY_URL               — POST target (required when enabled)
 //   LOG_RELAY_LEVEL             — min level to relay (default = LOG_LEVEL)
 //   LOG_RELAY_BATCH_SIZE        — lines per POST, default 25
 //   LOG_RELAY_FLUSH_INTERVAL_MS — max delay before a partial batch flushes, default 2000
 //   LOG_RELAY_SHARED_SECRET     — if set, sent as X-GHC-Relay-Secret header
 //                                 so the collector can authenticate the source
 
+const RELAY_ENABLED = (process.env.LOG_RELAY_ENABLED ?? '').toLowerCase() === 'true';
 const RELAY_URL = process.env.LOG_RELAY_URL;
 const RELAY_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'] as const;
 type RelayLevel = (typeof RELAY_LEVELS)[number];
@@ -43,7 +47,10 @@ type RelayLevel = (typeof RELAY_LEVELS)[number];
 const RELAY_BACKOFF_MS = 30_000;
 
 function buildRelayStream(): Writable | null {
-  if (!RELAY_URL) return null;
+  // M39 — explicit double opt-in: the switch must be "true" AND a URL
+  // must be present. Editing just one of them can't silently start or
+  // stop forwarding.
+  if (!RELAY_ENABLED || !RELAY_URL) return null;
   const batchSize = Math.max(1, Number(process.env.LOG_RELAY_BATCH_SIZE ?? 25) || 25);
   const flushMs = Math.max(
     100,
