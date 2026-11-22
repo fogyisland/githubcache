@@ -40,8 +40,8 @@
  *   6. Visit https://<your-domain>/init in a browser — collect DB credentials,
  *      admin email/password; runs migrate deploy + bootstraps admin + locks /init
  */
-import { readFileSync, writeFileSync, mkdirSync, statSync, readdirSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync, statSync, readdirSync, rmSync } from 'node:fs';
+import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -110,6 +110,15 @@ const EXCLUDE_DIRS = new Set([
   // (admin-data-fetch.md, runbook.md, docs/superpowers/{specs,plans}/).
   // The companion rule for ROOT_ONLY_EXCLUDE_DIRS now fires correctly.
   'docs',
+  // M40.1 — `UP/` at the repo root is the operator's staging copy of a
+  // previous release artifact (a full built tree, `.next/` included),
+  // kept around so it can be rsync'd to the server. It is NOT part of
+  // the source tree and must never ship inside a fresh artifact: the
+  // recursive copy leaked 462 files / 3.5 MB of stale build output,
+  // including the previous artifact's own `.next/` and `.env`, into
+  // every release built while the staging dir existed. Paired with the
+  // ROOT_ONLY entry so shouldExclude()'s root short-circuit fires.
+  'UP',
 ]);
 
 // M32.7.1 — Dirs in EXCLUDE_DIRS that share names with legitimate src/
@@ -142,6 +151,15 @@ const ROOT_ONLY_EXCLUDE_DIRS = new Set([
   // matches the nested path too, same shape as the M30.9 F1
   // `src/lib/reports/` regression).
   'docs',
+  // M40.1 — `UP/` at the repo root is the operator's staging copy of a
+  // previous release artifact (a full built tree, `.next/` included),
+  // kept around so it can be rsync'd to the server. It is NOT part of
+  // the source tree and must never ship inside a fresh artifact: the
+  // recursive copy leaked 462 files / 3.5 MB of stale build output,
+  // including the previous artifact's own `.next/` and `.env`, into
+  // every release built while the staging dir existed. Root-level
+  // only — `src/app/UP/` (if ever added) is a legitimate route folder.
+  'UP',
 ]);
 
 const EXCLUDE_FILES = new Set([
@@ -173,6 +191,11 @@ const EXCLUDE_FILES = new Set([
 const EXCLUDE_GLOBS_RE = [
   /\.log$/,
   /\.bak$/,
+  // M40.1 — `package.json.bak.up-init` (a hand-made backup of the root
+  // package.json) did not match /\.bak$/ because the suffix is
+  // `.bak.up-init`, not `.bak`. It leaked into the artifact. Match any
+  // `.bak.<anything>` variant so future suffixed backups are covered too.
+  /\.bak\./,
   /\.tmp$/,
   /~$/,
   /\.DS_Store$/,
@@ -549,6 +572,33 @@ function main(): void {
 
   // Ensure parent dir exists (idempotent re-runs).
   mkdirSync(dirname(releaseDir), { recursive: true });
+
+  // M40.1 — wipe the output tree before writing. The build used to only
+  // ever copy *into* `release/githubcache/`, so any file that was once
+  // copied and later became excluded stayed there forever. That is how
+  // 462 files of stale `UP/` output (including a `.env` with production
+  // secrets) survived several rebuilds and would have been rsync'd to
+  // the server. A release artifact must contain exactly the files this
+  // run selected — nothing more.
+  //
+  // Guard: only remove the leaf output dir, never its parent. We compare
+  // the resolved paths and refuse to delete anything that isn't the
+  // expected `release/<name>` leaf.
+  const resolvedReleaseDir = resolve(releaseDir);
+  const resolvedParent = resolve(dirname(releaseDir));
+  if (resolvedReleaseDir === resolvedParent) {
+    throw new Error(
+      `SECURITY: refusing to wipe ${resolvedReleaseDir} — resolved to its parent.`,
+    );
+  }
+  if (basename(resolvedParent) !== 'release') {
+    throw new Error(
+      `SECURITY: refusing to wipe ${resolvedReleaseDir} — parent is ` +
+      `${resolvedParent}, expected it to be named "release".`,
+    );
+  }
+  rmSync(resolvedReleaseDir, { recursive: true, force: true });
+  mkdirSync(resolvedReleaseDir, { recursive: true });
 
   // Copy each file into the release tree.
   let copied = 0;

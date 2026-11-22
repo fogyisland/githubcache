@@ -183,4 +183,68 @@ describe('release.ts path-aware excludes (M32.7.5 + M32.7.6)', () => {
     expect(excludeFilesMatch![1]).toMatch(/['"]\.gitignore['"]/);
     expect(excludeFilesMatch![1]).toMatch(/['"]CLAUDE\.md['"]/);
   });
+
+  it('declares `UP` in BOTH EXCLUDE_DIRS and ROOT_ONLY_EXCLUDE_DIRS (M40.1)', () => {
+    // Background: `UP/` at the repo root is the operator's staging copy
+    // of a previously built release artifact (source tree + `.next/` +
+    // a `.env` with production secrets). It is NOT part of the source
+    // tree. Because no exclude rule matched the name `UP`, the release
+    // script copied the whole directory into every artifact: 462 files /
+    // 3.5 MB of stale build output, including the previous artifact's
+    // own `.next/` and `.env`, leaking production credentials into a
+    // file the recipient is told to copy to the server.
+    //
+    // Fix: `UP` lives in ROOT_ONLY_EXCLUDE_DIRS (root-level only, so a
+    // hypothetical `src/app/UP/` route folder would still ship) AND in
+    // EXCLUDE_DIRS so the shouldExclude() root short-circuit fires.
+    const src = readReleaseSource();
+
+    const rootOnlyMatch = src.match(
+      /const ROOT_ONLY_EXCLUDE_DIRS\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
+    );
+    expect(rootOnlyMatch, 'ROOT_ONLY_EXCLUDE_DIRS literal not found').toBeTruthy();
+    expect(rootOnlyMatch![1]).toMatch(/['"]UP['"]/);
+
+    const excludeMatch = src.match(
+      /const EXCLUDE_DIRS\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
+    );
+    expect(excludeMatch, 'EXCLUDE_DIRS literal not found').toBeTruthy();
+    expect(excludeMatch![1]).toMatch(/['"]UP['"]/);
+  });
+
+  it('excludes `.bak.<suffix>` backup variants (M40.1)', () => {
+    // Background: `package.json.bak.up-init` — a hand-made backup of the
+    // root package.json — did not match the existing /\.bak$/ glob because
+    // its suffix is `.bak.up-init`, not `.bak`. It leaked into the
+    // artifact. The glob now also matches any `.bak.<anything>` variant so
+    // future suffixed backups are covered without adding each by name.
+    const src = readReleaseSource();
+
+    const globsMatch = src.match(
+      /const EXCLUDE_GLOBS_RE\s*=\s*\[([\s\S]*?)\]/,
+    );
+    expect(globsMatch, 'EXCLUDE_GLOBS_RE literal not found').toBeTruthy();
+    // /\.bak\./ — the dot after `.bak` is escaped so it matches a literal
+    // dot rather than any character.
+    expect(globsMatch![1]).toMatch(/\\\.bak\\\./);
+  });
+
+  it('wipes the output tree before copying (M40.1)', () => {
+    // Background: the build only ever copied *into* `release/githubcache/`.
+    // A file that was copied once and later became excluded stayed there
+    // forever — that is how 462 stale `UP/` files (including a `.env`
+    // with production secrets) survived several rebuilds and would have
+    // been rsync'd to the server. The build now removes the output leaf
+    // before writing, so the artifact contains exactly the selected files.
+    //
+    // The removal is guarded: it refuses to delete anything whose parent
+    // directory isn't named "release", so a mis-resolved path can never
+    // wipe the repo.
+    const src = readReleaseSource();
+
+    expect(src).toMatch(/rmSync\(/);
+    expect(src).toMatch(/recursive:\s*true/);
+    expect(src).toMatch(/basename\(resolvedParent\)\s*!==\s*['"]release['"]/);
+    expect(src).toMatch(/refusing to wipe/);
+  });
 });
