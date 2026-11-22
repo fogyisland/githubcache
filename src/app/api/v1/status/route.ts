@@ -50,5 +50,18 @@ export async function GET(): Promise<Response> {
     logger.error({ issues: parsed.error.issues }, 'status payload schema mismatch');
     return apiError('internal_error', 'internal');
   }
-  return NextResponse.json(parsed.data, { status: 200 });
+  // Perf — this endpoint is polled by uptime monitors. The payload is
+  // non-user-specific and the underlying drift probe is already cached
+  // (STATUS_DRIFT_CACHE_MS), so a short shared-cache window lets a CDN or
+  // reverse proxy collapse a burst of polls into one origin hit without
+  // making the status meaningfully stale. `stale-while-revalidate` keeps
+  // responses instant while a fresh one is fetched in the background.
+  // 503 (DB down) deliberately carries no cache header so monitors see
+  // the outage immediately.
+  return NextResponse.json(parsed.data, {
+    status: 200,
+    headers: {
+      'Cache-Control': 'public, max-age=5, stale-while-revalidate=25',
+    },
+  });
 }

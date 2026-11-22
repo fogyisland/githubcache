@@ -142,6 +142,71 @@ export async function getOldestPending(): Promise<Date | null> {
 }
 
 /**
+ * Accurate per-status counts for the `/admin/queue` KPI strip.
+ *
+ * `listJobsByStatus` / `listJobsInRange` cap their result set at the
+ * section limit (50 rows in the page). Using `rows.length` for the KPIs
+ * therefore under-reports badly once a status holds more than the limit
+ * — production once showed "50 in progress" while 770 jobs were actually
+ * stuck. The KPI strip needs true totals, so it counts independently.
+ *
+ * `pending` / `in_progress` are unbounded lifetime counts (both states
+ * are transient by design — they can't accumulate unless something is
+ * broken, which is exactly the signal we want to surface). `done` /
+ * `failed` use the same 24h window the page's section tables use.
+ */
+export async function getQueueCounts(args: {
+  from: Date;
+  to: Date;
+}): Promise<{
+  pending: number;
+  in_progress: number;
+  done24h: number;
+  failed24h: number;
+}> {
+  const window = { gte: args.from, lt: args.to };
+  const [pending, in_progress, done24h, failed24h] = await Promise.all([
+    prisma.refreshJob.count({ where: { status: 'pending' } }),
+    prisma.refreshJob.count({ where: { status: 'in_progress' } }),
+    prisma.refreshJob.count({ where: { status: 'done', updatedAt: window } }),
+    prisma.refreshJob.count({ where: { status: 'failed', updatedAt: window } }),
+  ]);
+  return { pending, in_progress, done24h, failed24h };
+}
+
+/**
+ * Count failed refresh jobs in a recent window that are worth surfacing to
+ * a public health page.
+ *
+ * Why this exists separately from `getQueueCounts().failed24h`:
+ *   - `/api/v1/status` exposes `queue.failed` as a LIFETIME counter. A
+ *     service that ran fine for months accumulates failures, so rendering
+ *     "degraded" off that number makes the banner sticky forever.
+ *   - M32.7.9 writes `lastError = 'not_found: ...'` for repos that GitHub
+ *     says do not exist (404/410). Those are terminal, expected, and
+ *     already negative-cached — they are NOT a service-health signal.
+ *
+ * The status page uses this count for its verdict while the queue card
+ * keeps showing the raw lifetime number (relabelled), so neither value
+ * misrepresents the other.
+ *
+ * `lastError` is nullable; Prisma `NOT` over a nullable column drops NULL
+ * rows (SQL three-valued logic), so the NULL branch is spelled out.
+ */
+export async function countRecentActionableFailures(since: Date): Promise<number> {
+  return prisma.refreshJob.count({
+    where: {
+      status: 'failed',
+      updatedAt: { gte: since },
+      OR: [
+        { lastError: null },
+        { lastError: { not: { startsWith: 'not_found:' } } },
+      ],
+    },
+  });
+}
+
+/**
  * Paginated list of refresh jobs for the `/admin/refresh-jobs` page.
  *
  * Returns `{ rows, total }` so the page renders `AdminPagination` without

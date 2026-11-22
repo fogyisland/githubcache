@@ -2,7 +2,8 @@ import type { ReactElement } from 'react';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { collectV1Status } from '@/lib/api-docs/v1-status';
-import { UptimeBars, type DayStatus } from '@/app/_components/uptime-bars';
+import { countRecentActionableFailures } from '@/lib/db/refresh-jobs';
+import { formatDateTime } from '@/lib/format/datetime';
 
 /**
  * /status — public service health dashboard.
@@ -19,6 +20,17 @@ import { UptimeBars, type DayStatus } from '@/app/_components/uptime-bars';
  */
 export const dynamic = 'force-dynamic';
 
+/**
+ * A service is "degraded" when any one of these fails. The failed-job
+ * signal is a 24h window that excludes negatively cached `not_found:`
+ * rows (`countRecentActionableFailures`); the raw lifetime `queue.failed`
+ * counter is still displayed on the queue card, clearly labelled as
+ * cumulative, but it does not drive the verdict — otherwise one old
+ * outage would keep the banner degraded forever.
+ */
+const FAILED_JOBS_THRESHOLD = 5;
+const FAILED_JOBS_WINDOW_MS = 24 * 60 * 60_000;
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('status.meta');
   return { title: t('title'), description: t('description') };
@@ -33,7 +45,7 @@ export default async function StatusPage(): Promise<ReactElement> {
       <main className="mx-auto max-w-5xl px-4 py-10 ghc-fade-up">
         <header className="mb-8">
           <p className="ghc-eyebrow">{t('eyebrow')}</p>
-          <h1 className="mt-2 text-3xl font-semibold">{t('heading')}</h1>
+          <h1 className="mt-2 text-3xl font-semibold">{t('headingDegraded')}</h1>
           <p className="mt-2 ghc-text-muted">{t('subtitle')}</p>
         </header>
         <DegradedBanner tDegraded={t('degraded')} />
@@ -41,12 +53,41 @@ export default async function StatusPage(): Promise<ReactElement> {
     );
   }
 
+  // Recent failures are the health signal (see FAILED_JOBS_THRESHOLD).
+  // The query is best-effort: if the DB just went away between
+  // collectV1Status() and here, `null` simply omits this reason rather
+  // than crashing a page whose whole job is surviving outages.
+  const recentFailures = await countRecentActionableFailures(
+    new Date(Date.now() - FAILED_JOBS_WINDOW_MS),
+  ).catch(() => null);
+
+  const driftBad = status.drift !== null && !status.drift.ok;
+  const failuresExceeded =
+    recentFailures !== null && recentFailures >= FAILED_JOBS_THRESHOLD;
   const allOk =
     status.db === 'up' &&
     !status.scheduler.paused &&
     status.tokens.active > 0 &&
-    status.queue.failed < 5;
+    !failuresExceeded &&
+    !driftBad;
   const degraded = !allOk;
+
+  // Collect the specific conditions that made the service degraded so the
+  // banner can say WHY instead of just "degraded" — an operator staring at
+  // "已降级" with no reason has to guess (the original complaint that
+  // started this investigation). Evaluated from the same fields as
+  // `allOk`, so the list can never disagree with the banner.
+  const degradedReasons: { key: string; values?: Record<string, string | number> }[] = [];
+  if (status.db !== 'up') degradedReasons.push({ key: 'dbDown' });
+  if (status.scheduler.paused) degradedReasons.push({ key: 'schedulerPaused' });
+  if (status.tokens.active === 0) degradedReasons.push({ key: 'noTokens' });
+  if (driftBad) degradedReasons.push({ key: 'drift' });
+  if (failuresExceeded && recentFailures !== null) {
+    degradedReasons.push({
+      key: 'failedJobs',
+      values: { count: recentFailures, threshold: FAILED_JOBS_THRESHOLD },
+    });
+  }
   const repoErrorPct =
     status.repositories.total > 0
       ? Math.round((status.repositories.error / status.repositories.total) * 100)
@@ -57,7 +98,9 @@ export default async function StatusPage(): Promise<ReactElement> {
       <header className="mb-8 flex items-end justify-between gap-4 flex-wrap">
         <div>
           <p className="ghc-eyebrow">{t('eyebrow')}</p>
-          <h1 className="mt-2 text-3xl font-semibold">{t('heading')}</h1>
+          <h1 className="mt-2 text-3xl font-semibold">
+            {degraded ? t('headingDegraded') : t('heading')}
+          </h1>
           <p className="mt-2 ghc-text-muted">{t('subtitle')}</p>
         </div>
         <a href="/api/v1/status" className="ghc-btn-secondary ghc-btn-sm">
@@ -81,9 +124,20 @@ export default async function StatusPage(): Promise<ReactElement> {
           </p>
           <p className="ghc-status-banner-meta">
             {t('checkedAt', {
-              time: new Date(status.timestamp).toLocaleString(),
+              time: `${formatDateTime(status.timestamp, 'UTC')} UTC`,
             })}
           </p>
+          {degraded && degradedReasons.length > 0 ? (
+            <ul className="ghc-status-banner-reasons">
+              {degradedReasons.map((reason) => (
+                <li key={reason.key}>
+                  {reason.values
+                    ? t(`reasons.${reason.key}`, reason.values)
+                    : t(`reasons.${reason.key}`)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       </section>
 
@@ -152,14 +206,22 @@ export default async function StatusPage(): Promise<ReactElement> {
         </ul>
       </section>
 
-      {/* 90-day uptime bars — placeholder series generated from the
-          current snapshot's overall state. A real daily-history table
-          isn't persisted; the chart renders one cell per day going back
-          90 days from now, marked ok when the current snapshot is ok
-          and fail when degraded. Reviewer note: this is a stub — see
-          task-4 report. */}
-      <section className="mt-4 ghc-card p-5" aria-label={t('uptime90d')}>
-        <UptimeBars days={buildUptimeDays(!degraded)} />
+      {/* Current-state card. This used to render a 90-day bar chart that
+          was synthesized from the current snapshot (all 90 cells shared
+          today's verdict) — visually convincing but not real history.
+          No daily-uptime table is persisted, so the card states the
+          current state explicitly instead of fabricating a trend. */}
+      <section className="mt-4 ghc-card p-5" aria-label={t('uptime.heading')}>
+        <header className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{t('uptime.heading')}</h2>
+          <span
+            className="ghc-chip-status"
+            data-variant={degraded ? 'warn' : 'ok'}
+          >
+            {degraded ? t('uptime.fail') : t('uptime.ok')}
+          </span>
+        </header>
+        <p className="mt-2 text-sm ghc-text-muted">{t('uptime.note')}</p>
       </section>
 
       {/* Footer with version + tip */}
@@ -167,12 +229,14 @@ export default async function StatusPage(): Promise<ReactElement> {
         <p>
           {t('version.commit', { commit: status.version.commit })}
           <br />
-          {t('version.startedAt', { time: new Date(status.version.startedAt).toLocaleString() })}
+          {t('version.startedAt', {
+            time: `${formatDateTime(status.version.startedAt, 'UTC')} UTC`,
+          })}
         </p>
         <p>
           {t('version.node', { node: status.version.nodeVersion })}
           <br />
-          {t('version.refresh', { seconds: 5 })}
+          {t('version.refresh')}
         </p>
       </footer>
     </main>
@@ -185,26 +249,6 @@ function DegradedBanner({ tDegraded }: { tDegraded: string }): ReactElement {
       <p className="font-semibold">{tDegraded}</p>
     </div>
   );
-}
-
-/**
- * Build a 90-day series ending today. When the current snapshot is
- * healthy all 90 days render as `ok: true`; when degraded, all 90 days
- * render as `ok: false`. The chart is a visual signal, not a forensic
- * log — a real per-day history lives in refresh_jobs / scheduler_events
- * and would be a future feature. Lives in this file (not @/lib) so the
- * status page stays self-contained for the M29 task 4 stub.
- */
-function buildUptimeDays(currentlyOk: boolean): DayStatus[] {
-  const days: DayStatus[] = [];
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  for (let i = 89; i >= 0; i--) {
-    const d = new Date(today);
-    d.setUTCDate(today.getUTCDate() - i);
-    days.push({ date: d.toISOString().slice(0, 10), ok: currentlyOk });
-  }
-  return days;
 }
 
 function DatabaseCard({

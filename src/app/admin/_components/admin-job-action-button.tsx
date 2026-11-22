@@ -5,17 +5,35 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { adminFetch } from '@/lib/api/admin-fetch';
 
+type JobAction = 'retry' | 'cancel' | 'clear-negative-cache';
+
 interface Props {
   jobId: string;
-  action: 'retry' | 'cancel';
+  action: JobAction;
 }
 
 /**
- * Client atom — inline Retry / Cancel button for a single refresh job
- * card on /admin/queue. Calls `POST /api/admin/refresh-jobs/[id]/[action]`,
- * which mutates the row's status. On success we trigger a soft refresh
- * of the parent route (router.refresh) so the card grid re-renders with
- * the updated server data.
+ * The API path segment and the i18n key prefix differ for
+ * `clear-negative-cache` (route is `clear-negative-cache`, copy lives
+ * under `clear.*`), so map explicitly rather than string-munging.
+ */
+const ACTION_KEY: Record<JobAction, string> = {
+  retry: 'retry',
+  cancel: 'cancel',
+  'clear-negative-cache': 'clear',
+};
+
+/**
+ * Client atom — inline Retry / Cancel / Clear-negative-cache button for a
+ * single refresh job card on /admin/queue. Calls
+ * `POST /api/admin/refresh-jobs/[id]/[action]`, which mutates the row.
+ * On success we trigger a soft refresh of the parent route
+ * (router.refresh) so the card grid re-renders with the updated data.
+ *
+ * Errors are surfaced inline (role="alert") rather than only in the
+ * `title` tooltip — a 409 from the server (e.g. "job changed under us")
+ * used to vanish into a hover-only tooltip, leaving the operator unsure
+ * whether the click did anything.
  */
 export function AdminJobActionButton({ jobId, action }: Props): ReactElement {
   const t = useTranslations('admin.queue');
@@ -25,6 +43,11 @@ export function AdminJobActionButton({ jobId, action }: Props): ReactElement {
 
   async function run(): Promise<void> {
     if (pending) return;
+    // Clearing a negatively-cached job deletes the row — ask first. This
+    // runs in a click handler (client-side only), so `window` is safe.
+    if (action === 'clear-negative-cache' && !window.confirm(t('clear.confirm'))) {
+      return;
+    }
     setPending(true);
     setError(null);
     try {
@@ -42,14 +65,20 @@ export function AdminJobActionButton({ jobId, action }: Props): ReactElement {
   }
 
   return (
-    <button
-      type="button"
-      onClick={run}
-      disabled={pending}
-      className={`ghc-btn-ghost ghc-btn-${action}`}
-      title={error ?? undefined}
-    >
-      {t(`${action}.btn`)}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={run}
+        disabled={pending}
+        className={`ghc-btn-ghost ghc-btn-${action}`}
+      >
+        {t(`${ACTION_KEY[action]}.btn`)}
+      </button>
+      {error !== null ? (
+        <p role="alert" className="ghc-admin-job-action-error">
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }

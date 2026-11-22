@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db/client';
 import { poolSize } from '@/lib/github/pool';
 import { isPaused } from '@/lib/scheduler/state';
 import { checkDrift, DRIFT_CHECK_TABLES } from '@/lib/database/drift-check';
+import type { DriftResult } from '@/lib/database/drift-check';
 import { env } from '@/lib/config/env';
 import type { z } from 'zod';
 import type { v1StatusSchema } from './schemas/v1-status';
@@ -9,6 +10,59 @@ import type { v1StatusSchema } from './schemas/v1-status';
 const STARTED_AT = new Date().toISOString();
 
 export type V1Status = z.infer<typeof v1StatusSchema>;
+
+/**
+ * Drift-probe cache.
+ *
+ * `checkDrift()` costs two extra round-trips — a `MAX(finished_at)` on
+ * `_prisma_migrations` plus an `information_schema.TABLES` scan — and
+ * `collectV1Status()` runs on every `/status` page render AND every
+ * `/api/v1/status` hit. Status pages are exactly the kind of endpoint
+ * uptime monitors poll on a fixed cadence, so paying for an
+ * information_schema scan each time is wasteful: the schema only changes
+ * when someone runs DDL, which a 30 s window cannot realistically miss.
+ *
+ * Override with `STATUS_DRIFT_CACHE_MS` (read directly, mirroring
+ * `DRIFT_GRACE_MIN` in drift-check.ts). `0` disables the cache, which is
+ * what tests that need a fresh probe should set.
+ *
+ * Kept OUTSIDE `checkDrift()` on purpose: the boot-time check
+ * (`src/lib/database/startup.ts`) and the CLI (`scripts/db-drift-check.ts`)
+ * must always probe fresh, and caching inside `checkDrift` would leak a
+ * stale result across test files in the same worker.
+ */
+const DEFAULT_DRIFT_CACHE_MS = 30_000;
+
+interface DriftCacheEntry {
+  at: number;
+  value: DriftResult | null;
+}
+
+let driftCache: DriftCacheEntry | null = null;
+
+function driftCacheTtlMs(): number {
+  const raw = process.env['STATUS_DRIFT_CACHE_MS'];
+  if (raw === undefined || raw === '') return DEFAULT_DRIFT_CACHE_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_DRIFT_CACHE_MS;
+  return parsed;
+}
+
+async function loadDrift(): Promise<DriftResult | null> {
+  const ttl = driftCacheTtlMs();
+  const now = Date.now();
+  if (ttl > 0 && driftCache !== null && now - driftCache.at < ttl) {
+    return driftCache.value;
+  }
+  const value = await checkDrift().catch(() => null);
+  driftCache = { at: now, value };
+  return value;
+}
+
+/** Test hook — clear the drift cache so the next call probes fresh. */
+export function resetStatusDriftCache(): void {
+  driftCache = null;
+}
 
 /**
  * Collects the same service-wide stats exposed by GET /api/v1/status, but
@@ -32,8 +86,10 @@ export async function collectV1Status(): Promise<V1Status | null> {
   if (!dbUp) return null;
 
   // Run drift check and DB schema lookup in parallel with the rest of the
-  // stat collection — they're independent queries.
-  const driftPromise = checkDrift().catch(() => null);
+  // stat collection — they're independent queries. The drift probe is
+  // cached (see loadDrift) so repeated status polls don't re-scan
+  // information_schema.
+  const driftPromise = loadDrift();
 
   const [repoGroups, queueGroups, tokens, doneLast24h, drift, dbName] =
     await Promise.all([

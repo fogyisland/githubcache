@@ -11,7 +11,7 @@
  *   - scripts/  (init.ts + bootstrap helpers; smoke + dev-fetch excluded)
  *   - public/  (Next.js static assets if present)
  *   - .env.example
- *   - CHANGELOG.md, README.md, CLAUDE.md  (operator reference)
+ *   - CHANGELOG.md, README.md  (operator reference)
  *   - RELEASE.md (this script writes a one-pager for the recipient)
  *
  * What is excluded:
@@ -324,7 +324,16 @@ const APP_EXCLUDE = new Set([
 // File collection
 // -----------------------------------------------------------------------------
 
-function shouldExclude(absPath: string, name: string, prefix: string): boolean {
+/**
+ * Pure path predicate: does `name` (a file or directory entry) living under
+ * the repo-relative directory `prefix` belong outside the release artifact?
+ *
+ * Exported so the exclusion rules can be unit-tested directly instead of via
+ * source-text greps. `prefix` is the path of the PARENT directory relative to
+ * the repo root, using either separator style (`walk()` builds it with
+ * `node:path`). Tests exercise both `/` and `\` prefixes.
+ */
+export function shouldExclude(name: string, prefix: string): boolean {
   const parts = prefix.split(/[\\/]+/).filter(Boolean);
   // Path-aware guard: dirs that share names with src/ subdirs must only
   // be excluded when they actually live at the repo root. Without this,
@@ -335,7 +344,15 @@ function shouldExclude(absPath: string, name: string, prefix: string): boolean {
   if (EXCLUDE_DIRS.has(name) && ROOT_ONLY_EXCLUDE_DIRS.has(name) && parts.length === 0) return true;
   if (EXCLUDE_DIRS.has(name) && !ROOT_ONLY_EXCLUDE_DIRS.has(name)) return true;
   if (EXCLUDE_FILES.has(name)) return true;
-  if (SCRIPT_EXCLUDE.has(name) && absPath.includes(`${'\\'}scripts${'\\'}`)) return true;
+  // M40.1 — match the ROOT-LEVEL `scripts/` dir via the relative path
+  // parts, not `absPath.includes('\\scripts\\')`. That old check only
+  // ever fired on Windows: on POSIX `absPath` uses `/` separators, so
+  // every dev-only script in SCRIPT_EXCLUDE (audit-admin.mjs with its
+  // hardcoded seed credential, seed-100-repos.cjs, one-shot helpers)
+  // shipped in artifacts built on Linux/CI. `parts` is already split on
+  // both separator styles, and `parts[0] === 'scripts'` means "relative
+  // to ROOT", so nested `src/.../scripts/` dirs are never matched.
+  if (SCRIPT_EXCLUDE.has(name) && parts[0] === 'scripts') return true;
   // APP_EXCLUDE keys are checked against the parent path normalized to
   // forward slashes (so the rule works on both Windows and POSIX).
   if (APP_EXCLUDE.has(name) && parts.join('/') === 'src/app') return true;
@@ -371,10 +388,10 @@ function walk(dir: string, prefix: string): CollectedFile[] {
       continue;
     }
     if (st.isDirectory()) {
-      if (shouldExclude(abs, entry, prefix)) continue;
+      if (shouldExclude(entry, prefix)) continue;
       out.push(...walk(abs, rel));
     } else if (st.isFile()) {
-      if (shouldExclude(abs, entry, prefix)) continue;
+      if (shouldExclude(entry, prefix)) continue;
       out.push({ src: abs, dest: rel });
     }
   }
@@ -386,7 +403,13 @@ function walk(dir: string, prefix: string): CollectedFile[] {
 // -----------------------------------------------------------------------------
 
 function buildReleaseNotes(files: CollectedFile[]): string {
-  const scriptFiles = files.filter((f) => f.dest.startsWith('scripts' + '/')).map((f) => f.dest);
+  // Normalize separators before the prefix test: `dest` is built with
+  // `node:path.join`, so on Windows it reads `scripts\init.ts` and the
+  // POSIX prefix check below silently produced an empty "Bootstrap
+  // scripts" list in RELEASE.md.
+  const scriptFiles = files
+    .map((f) => f.dest.replace(/\\/g, '/'))
+    .filter((d) => d.startsWith('scripts/'));
   // M32.7.4 — prominent warning block BEFORE the TL;DR. Previous cloud
   // deploys ran `npm start` (Next.js only — no scheduler, no pool) and
   // wondered why refresh_jobs never drained. This block makes the right
@@ -483,7 +506,7 @@ Optional (all have sensible defaults in \`src/lib/config/env.ts\`):
   - **Bootstrap scripts** (\`scripts/\`):
 ${scriptFiles.map((s) => `    - \`${s}\``).join('\n')}
   - **Static assets**: \`public/\`
-  - **Reference docs**: \`README.md\`, \`CHANGELOG.md\`, \`CLAUDE.md\`
+  - **Reference docs**: \`README.md\`, \`CHANGELOG.md\`
 
 ## What is NOT in this release
 
@@ -627,4 +650,10 @@ function main(): void {
   console.log(`  # Browser: hard-refresh (Ctrl+Shift+R) to clear stale chunks`);
 }
 
-main();
+// Only build when executed directly (`tsx scripts/release.ts` / `npm run
+// release`). Importing this module for its `shouldExclude` export — as the
+// unit tests do — must NOT trigger a full release build.
+const invokedPath = process.argv[1];
+if (invokedPath !== undefined && resolve(invokedPath) === fileURLToPath(import.meta.url)) {
+  main();
+}

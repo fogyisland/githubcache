@@ -50,10 +50,18 @@ import { prisma } from '@/lib/db/client';
  * ...which is then directly comparable to the UTC-literal
  * `finished_at`. `TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())` is
  * derived purely from the server clock, so it works on hosts whose
- * `@@session.time_zone` is `SYSTEM` or a fixed offset AND on hosts
- * with a named zone — no dependency on the `mysql.time_zone_name`
- * tables (which are empty on stock MySQL 5.7 images, where
- * `CONVERT_TZ(..., 'Asia/Singapore', ...)` silently returns NULL).
+ * `@@session.time_zone` is `SYSTEM` or a fixed offset — no dependency
+ * on the `mysql.time_zone_name` tables (which are empty on stock
+ * MySQL 5.7 images, where `CONVERT_TZ(..., 'Asia/Singapore', ...)`
+ * silently returns NULL).
+ *
+ * Limitation — DST: the correction uses the UTC offset in effect at
+ * query time. On a server zone that observes daylight saving, a table
+ * created in the opposite DST phase would be off by one hour, which the
+ * default 5-minute grace window would report as drift. Production runs
+ * Asia/Singapore (fixed +08:00, no DST), so the result is exact there.
+ * Deployments in a DST zone should pin the MySQL session time zone to
+ * UTC (`default-time-zone='+00:00'`) rather than rely on SYSTEM.
  *
  * We deliberately do NOT use `CONVERT_TZ` for this reason, and we do
  * not use `UNIX_TIMESTAMP()` on `finished_at` because it would

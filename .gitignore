@@ -2,6 +2,11 @@ node_modules/
 .next/
 dist/
 release/
+# M40.1 — operator staging copy of a built release artifact (source tree +
+# .next + a .env with production secrets). Untracked and never part of the
+# source tree; ignoring it stops `git add -A` from committing ~465 build
+# files. The .env inside is already covered by the `.env` rule below.
+UP/
 *.log
 .env
 .env.local

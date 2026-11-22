@@ -918,6 +918,7 @@
         "doneHeading": "已完成（近 24 小时）",
         "failedHeading": "已失败（近 24 小时）",
         "empty": "本区暂无任务。",
+      "showingCapped": "仅显示前 {shown} 条，共 {total} 条。",
         "dash": "—",
         "column": {
           "id": "任务 ID",
@@ -926,7 +927,8 @@
           "scheduled": "计划时间",
           "updated": "更新时间",
           "attempts": "尝试次数",
-          "error": "最近错误"
+          "error": "最近错误",
+          "actions": "操作"
         }
       },
       "card": {
@@ -936,10 +938,14 @@
         "ageMin": "{min} 分钟前",
         "ageNow": "刚刚",
         "error": "最近错误",
-        "negativeCachedNote": "仓库不存在——已负缓存，禁用重试。清除标记后可重新探测。"
+        "negativeCachedNote": "仓库不存在——已负缓存，禁用重试。若仓库已恢复，可用「清除并重新探测」。"
       },
       "retry": {
         "btn": "重试"
+      },
+      "clear": {
+        "btn": "清除并重新探测",
+        "confirm": "删除这条负缓存任务，让下一次查询重新探测 GitHub？此操作不可撤销。"
       },
       "cancel": {
         "btn": "取消"
@@ -2591,6 +2597,7 @@
     },
     "eyebrow": "服务状态",
     "heading": "服务运行正常",
+    "headingDegraded": "服务已降级",
     "subtitle": "githubcache 服务的实时快照,每次页面加载时更新。",
     "rawJson": "查看原始 JSON",
     "degraded": "服务降级 — 数据库不可达。",
@@ -2600,6 +2607,13 @@
     "overallOk": "所有系统正常",
     "overallDegraded": "服务降级 — 查看下方卡片",
     "checkedAt": "检查于 {time}",
+    "reasons": {
+      "dbDown": "数据库不可达。",
+      "schedulerPaused": "调度器已暂停。",
+      "noTokens": "没有可用的 GitHub token。",
+      "failedJobs": "近 24 小时有 {count} 个刷新任务失败（阈值 {threshold}），已排除未找到（404）的任务。",
+      "drift": "数据库结构与已应用的迁移不一致，应用可能无法正常工作。"
+    },
     "db": {
       "heading": "数据库",
       "body": "MySQL 连通性。缓存和队列都在这里。",
@@ -2624,7 +2638,7 @@
       "heading": "刷新队列",
       "pending": "{count} 待处理",
       "inProgress": "处理中",
-      "failed": "失败(24h)",
+      "failed": "失败(累计)",
       "done24h": "完成(24h)",
       "empty": "队列已清空"
     },
@@ -2640,11 +2654,14 @@
       "commit": "构建: {commit}",
       "startedAt": "进程启动: {time}",
       "node": "Node: {node}",
-      "refresh": "页面在客户端每 {seconds} 秒自动刷新。"
+      "refresh": "数据在每次页面打开时生成，刷新页面可获取最新状态。"
     },
-    "uptime90d": "90 天可用率",
-    "uptimeOk": "正常",
-    "uptimeFail": "降级"
+    "uptime": {
+      "heading": "当前可用状态",
+      "ok": "正常",
+      "fail": "降级",
+      "note": "本服务未保存每日可用率历史，以上状态只反映本次检查的快照。"
+    }
   },
   "getStarted": {
     "eyebrow": "快速开始",

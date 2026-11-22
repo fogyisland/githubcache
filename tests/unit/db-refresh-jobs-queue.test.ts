@@ -5,6 +5,7 @@ import {
   listJobsByStatus,
   listJobsInRange,
   listPendingJobs,
+  countRecentActionableFailures,
 } from '@/lib/db/refresh-jobs';
 
 const TEST_OWNER = 'db-refresh-jobs-queue-test';
@@ -223,5 +224,39 @@ describe('getOldestPending', () => {
     // older pending row; assert our earlier one is <= the returned value.
     expect(oldest).not.toBeNull();
     expect(oldest!.getTime()).toBeLessThanOrEqual(earlier.getTime());
+  });
+});
+describe('countRecentActionableFailures', () => {
+  it('counts recent transient failures but excludes not_found markers and old rows', async () => {
+    // Delta-based assertion: the shared test DB can hold failed rows left
+    // by other suites, and this file runs with fileParallelism=false, so
+    // nothing else writes while we hold the window.
+    const since = new Date(Date.now() - 60 * 60_000); // 1h ago
+    const before = await countRecentActionableFailures(since);
+
+    const repo = await seedRepo('actionable-failures');
+    // In-window, transient error → counted.
+    await seedJob(repo, TEST_OWNER, 'actionable-transient', 'failed', {
+      updatedAt: new Date(),
+      lastError: 'github 502 Bad Gateway',
+    });
+    // In-window, NULL lastError (status failed, no message) → counted.
+    await seedJob(repo, TEST_OWNER, 'actionable-null-error', 'failed', {
+      updatedAt: new Date(),
+      lastError: null,
+    });
+    // In-window but negatively cached (404/410) → NOT a health signal.
+    await seedJob(repo, TEST_OWNER, 'actionable-neg-cached', 'failed', {
+      updatedAt: new Date(),
+      lastError: 'not_found: GitHub returned 404',
+    });
+    // Old failure, outside the 24h-style window → not counted.
+    await seedJob(repo, TEST_OWNER, 'actionable-old', 'failed', {
+      updatedAt: new Date(Date.now() - 2 * 60 * 60_000),
+      lastError: 'github 500',
+    });
+
+    const after = await countRecentActionableFailures(since);
+    expect(after - before).toBe(2);
   });
 });

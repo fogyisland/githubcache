@@ -918,6 +918,7 @@
         "doneHeading": "Done (last 24h)",
         "failedHeading": "Failed (last 24h)",
         "empty": "No jobs in this section.",
+      "showingCapped": "Showing the first {shown} of {total}.",
         "dash": "—",
         "column": {
           "id": "Job ID",
@@ -926,7 +927,8 @@
           "scheduled": "Scheduled",
           "updated": "Updated",
           "attempts": "Attempts",
-          "error": "Last error"
+          "error": "Last error",
+          "actions": "Actions"
         }
       },
       "card": {
@@ -936,10 +938,14 @@
         "ageMin": "{min}m old",
         "ageNow": "just now",
         "error": "Last error",
-        "negativeCachedNote": "Repo not found — negatively cached, retry disabled. Clear the marker to re-probe."
+        "negativeCachedNote": "Repo not found — negatively cached, retry disabled. Use \"Clear & re-probe\" if it has come back."
       },
       "retry": {
         "btn": "Retry"
+      },
+      "clear": {
+        "btn": "Clear & re-probe",
+        "confirm": "Delete this negatively-cached job so the next lookup re-probes GitHub? This cannot be undone."
       },
       "cancel": {
         "btn": "Cancel"
@@ -2591,6 +2597,7 @@
     },
     "eyebrow": "Service status",
     "heading": "Service is running normally",
+    "headingDegraded": "Service degraded",
     "subtitle": "Live snapshot of the githubcache service. Updated on every page load.",
     "rawJson": "View raw JSON",
     "degraded": "Service degraded — database is unreachable.",
@@ -2600,6 +2607,13 @@
     "overallOk": "All systems operational",
     "overallDegraded": "Service degraded — see cards below",
     "checkedAt": "Checked {time}",
+    "reasons": {
+      "dbDown": "Database is unreachable.",
+      "schedulerPaused": "The scheduler is paused.",
+      "noTokens": "No active GitHub token is available.",
+      "failedJobs": "{count} refresh jobs failed in the last 24 hours (threshold {threshold}); not-found (404) jobs are excluded.",
+      "drift": "The database schema does not match the applied migrations; the app may not work correctly."
+    },
     "db": {
       "heading": "Database",
       "body": "MySQL connectivity. The cache and queue live here.",
@@ -2624,7 +2638,7 @@
       "heading": "Refresh queue",
       "pending": "{count} pending",
       "inProgress": "in progress",
-      "failed": "failed (24h)",
+      "failed": "failed (lifetime)",
       "done24h": "done (24h)",
       "empty": "queue drained"
     },
@@ -2640,11 +2654,14 @@
       "commit": "Build: {commit}",
       "startedAt": "Process started: {time}",
       "node": "Node: {node}",
-      "refresh": "Page auto-refreshes every {seconds}s on the client."
+      "refresh": "Data is generated on each page load; reload to get the latest state."
     },
-    "uptime90d": "90-day uptime",
-    "uptimeOk": "operational",
-    "uptimeFail": "degraded"
+    "uptime": {
+      "heading": "Current availability",
+      "ok": "operational",
+      "fail": "degraded",
+      "note": "No daily uptime history is stored; this reflects the current check only."
+    }
   },
   "getStarted": {
     "eyebrow": "Quickstart",

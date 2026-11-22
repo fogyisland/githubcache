@@ -3,7 +3,7 @@ import type { RefreshJob } from '@prisma/client';
 import { getTranslations } from 'next-intl/server';
 import { requireAdmin } from '@/lib/auth/require-admin';
 import { isPaused, getPausedAt } from '@/lib/scheduler';
-import { getOldestPending, listJobsByStatus, listJobsInRange } from '@/lib/db/refresh-jobs';
+import { getOldestPending, listJobsByStatus, listJobsInRange, getQueueCounts } from '@/lib/db/refresh-jobs';
 import { AdminPageHeader } from '@/app/admin/_components/admin-page-header';
 import { AdminJobCardGrid } from '@/app/admin/_components/admin-job-card-grid';
 import { QueueControls } from './_components/queue-controls';
@@ -36,7 +36,7 @@ export default async function AdminQueuePage(_props: object = {}): Promise<React
   const now = new Date();
   const from24h = new Date(now.getTime() - WINDOW_24H_MS);
 
-  const [pending, inProgress, done, failed, oldest, paused, pausedAt] = await Promise.all([
+  const [pending, inProgress, done, failed, oldest, paused, pausedAt, counts] = await Promise.all([
     listJobsByStatus('pending', PER_SECTION_LIMIT),
     listJobsByStatus('in_progress', PER_SECTION_LIMIT),
     listJobsInRange('done', from24h, now, PER_SECTION_LIMIT),
@@ -44,6 +44,10 @@ export default async function AdminQueuePage(_props: object = {}): Promise<React
     getOldestPending(),
     Promise.resolve(isPaused()),
     Promise.resolve(getPausedAt()),
+    // The list calls above are capped at PER_SECTION_LIMIT; the KPI strip
+    // needs true totals (list length under-reports once a status exceeds
+    // the cap — 770 stuck jobs rendered as "50").
+    getQueueCounts({ from: from24h, to: now }),
   ]);
 
   return (
@@ -58,16 +62,16 @@ export default async function AdminQueuePage(_props: object = {}): Promise<React
       />
       <QueueControls isPaused={paused} pausedAt={pausedAt?.toISOString() ?? null} tz={userTz} />
       <QueueKpis
-        pendingCount={pending.length}
-        inProgressCount={inProgress.length}
-        doneCount={done.length}
-        failedCount={failed.length}
+        pendingCount={counts.pending}
+        inProgressCount={counts.in_progress}
+        doneCount={counts.done24h}
+        failedCount={counts.failed24h}
         oldestPendingAt={oldest?.toISOString() ?? null}
       />
       <section>
         <h2 className="ghc-admin-section-title">
           {t('sections.pendingHeading')}{' '}
-          <span className="ghc-admin-section-count">({pending.length.toLocaleString()})</span>
+          <span className="ghc-admin-section-count">({counts.pending.toLocaleString()})</span>
         </h2>
         <AdminJobCardGrid
           pending={pending.map(serializePendingJob)}
@@ -78,6 +82,11 @@ export default async function AdminQueuePage(_props: object = {}): Promise<React
         inProgress={inProgress.map(serializeJob)}
         done24h={done.map(serializeJob)}
         failed24h={failed.map(serializeJob)}
+        totals={{
+          inProgress: counts.in_progress,
+          done: counts.done24h,
+          failed: counts.failed24h,
+        }}
         tz={userTz}
       />
     </div>

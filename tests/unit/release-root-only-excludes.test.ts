@@ -229,6 +229,16 @@ describe('release.ts path-aware excludes (M32.7.5 + M32.7.6)', () => {
     expect(globsMatch![1]).toMatch(/\\\.bak\\\./);
   });
 
+  it('normalizes path separators before listing bootstrap scripts in RELEASE.md (M40.1)', () => {
+    // `dest` is built with node:path.join, so on Windows it reads
+    // `scripts\init.ts`. The old `f.dest.startsWith('scripts/')` check
+    // never matched there and RELEASE.md shipped an EMPTY "Bootstrap
+    // scripts" bullet. The list must normalize before the prefix test.
+    const src = readReleaseSource();
+    expect(src).not.toContain("f.dest.startsWith('scripts' + '/')");
+    expect(src).toContain("f.dest.replace(/\\\\/g, '/')");
+  });
+
   it('wipes the output tree before copying (M40.1)', () => {
     // Background: the build only ever copied *into* `release/githubcache/`.
     // A file that was copied once and later became excluded stayed there

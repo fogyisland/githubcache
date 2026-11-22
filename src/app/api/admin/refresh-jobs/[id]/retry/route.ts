@@ -91,16 +91,17 @@ export async function POST(
   //      `status='pending'` rows).
   //
   // Refuse the retry instead. An operator who genuinely needs to
-  // re-probe a repo (it may have been made public again) should clear
-  // the marker explicitly — see the admin refresh-jobs page — rather
-  // than have a generic "retry" button resurrect a terminal 404.
+  // re-probe a repo (it may have been made public again) uses the
+  // dedicated "Clear & re-probe" action — see
+  // /api/admin/refresh-jobs/[id]/clear-negative-cache — rather than a
+  // generic "retry" button resurrecting a terminal 404.
   const isNegativeCached =
     typeof existing.lastError === 'string' &&
     existing.lastError.startsWith('not_found:');
   if (isNegativeCached) {
     return apiError(
       'conflict',
-      'job is negatively cached (repo not found); clear the not_found marker to re-probe',
+      'job is negatively cached (repo not found); use clear-negative-cache to re-probe',
       {},
       req,
     );
@@ -141,7 +142,12 @@ export async function POST(
       targetType: 'refresh_job',
       targetId: String(id),
       metadata: {
-        repositoryId: String(updated.repositoryId),
+        // repositoryId is nullable (M31 queue-on-miss repos have no
+        // `repositories` row) — omit it rather than logging the string
+        // "null".
+        ...(updated.repositoryId === null
+          ? {}
+          : { repositoryId: String(updated.repositoryId) }),
         previousStatus: existing.status,
       },
       actorUserId: user.id,

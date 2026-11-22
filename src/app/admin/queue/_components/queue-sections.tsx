@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { getTranslations } from 'next-intl/server';
 import { formatDateTime } from '@/lib/format/datetime';
 import type { TimezoneId } from '@/lib/timezone/registry';
+import { QueueJobActions } from './queue-job-actions';
 
 export interface QueueJobRow {
   id: string;
@@ -21,6 +22,13 @@ interface Props {
   inProgress: QueueJobRow[];
   done24h: QueueJobRow[];
   failed24h: QueueJobRow[];
+  /**
+   * True totals from `getQueueCounts()`. The row arrays are capped at 50
+   * by the caller, so rendering `rows.length` in a section header
+   * under-reports once a status exceeds the cap (the same bug the KPI
+   * strip had: 770 stuck jobs displayed as "50").
+   */
+  totals: { inProgress: number; done: number; failed: number };
   tz: TimezoneId;
 }
 
@@ -41,18 +49,21 @@ export async function QueueSections({
   inProgress,
   done24h,
   failed24h,
+  totals,
   tz,
 }: Props): Promise<ReactElement> {
   const t = await getTranslations('admin.queue.sections');
 
   const sections: Array<{
     key: 'inProgress' | 'done' | 'failed';
+    status: 'in_progress' | 'done' | 'failed';
     rows: QueueJobRow[];
+    total: number;
     when: 'updated';
   }> = [
-    { key: 'inProgress', rows: inProgress, when: 'updated' },
-    { key: 'done', rows: done24h, when: 'updated' },
-    { key: 'failed', rows: failed24h, when: 'updated' },
+    { key: 'inProgress', status: 'in_progress', rows: inProgress, total: totals.inProgress, when: 'updated' },
+    { key: 'done', status: 'done', rows: done24h, total: totals.done, when: 'updated' },
+    { key: 'failed', status: 'failed', rows: failed24h, total: totals.failed, when: 'updated' },
   ];
 
   return (
@@ -61,7 +72,9 @@ export async function QueueSections({
         <QueueSection
           key={s.key}
           title={t(STATUS_LABEL_KEY[s.key])}
+          status={s.status}
           rows={s.rows}
+          total={s.total}
           when={s.when}
           tz={tz}
           t={t}
@@ -73,7 +86,9 @@ export async function QueueSections({
 
 interface SectionProps {
   title: string;
+  status: 'in_progress' | 'done' | 'failed';
   rows: QueueJobRow[];
+  total: number;
   when: 'scheduled' | 'updated';
   tz: TimezoneId;
   t: Awaited<ReturnType<typeof getTranslations<'admin.queue.sections'>>>;
@@ -81,7 +96,9 @@ interface SectionProps {
 
 async function QueueSection({
   title,
+  status,
   rows,
+  total,
   when,
   tz,
   t,
@@ -99,13 +116,18 @@ async function QueueSection({
       <h2 className="mb-3 text-lg font-semibold">
         {title}{' '}
         <span className="text-sm font-normal text-gray-500">
-          ({rows.length.toLocaleString()})
+          ({total.toLocaleString()})
         </span>
       </h2>
       {rows.length === 0 ? (
         <p className="text-sm text-gray-500">{t('empty')}</p>
       ) : (
         <div className="overflow-x-auto">
+          {total > rows.length ? (
+            <p className="mb-2 text-xs text-gray-500">
+              {t('showingCapped', { shown: rows.length, total })}
+            </p>
+          ) : null}
           <table className="w-full text-left text-sm">
             <thead className="border-b border-gray-200 text-gray-500">
               <tr>
@@ -117,6 +139,7 @@ async function QueueSection({
                 </th>
                 <th className="py-2 text-right">{t('column.attempts')}</th>
                 <th className="py-2">{t('column.error')}</th>
+                <th className="py-2">{t('column.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -133,6 +156,17 @@ async function QueueSection({
                   <td className="py-2 text-right">{r.attempts}</td>
                   <td className="py-2 font-mono text-xs text-gray-600">
                     {truncate(r.lastError, 80)}
+                  </td>
+                  <td className="py-2 align-top">
+                    {status === 'done' ? (
+                      <span className="text-xs text-gray-400">{t('dash')}</span>
+                    ) : (
+                      <QueueJobActions
+                        jobId={r.id}
+                        status={status}
+                        lastError={r.lastError}
+                      />
+                    )}
                   </td>
                 </tr>
               ))}

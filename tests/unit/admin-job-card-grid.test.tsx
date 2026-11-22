@@ -83,11 +83,16 @@ describe('AdminJobCard', () => {
     expect(html).toContain('facebook/react');
   });
 
-  it('renders retry and cancel action buttons', async () => {
+  it('renders only the cancel action on a pending card', async () => {
+    // M40.1 — the card grid only ever feeds `status='pending'` rows. The
+    // API rejects retry for pending jobs (409), and a pending row can't
+    // carry the `not_found:` marker, so Retry / Clear & re-probe belong
+    // on the in_progress / failed tables in QueueSections instead.
     const html = renderToStaticMarkup(
       await AdminJobCard({ job: sampleJob, userTz: 'UTC' }),
     );
-    expect(html).toContain('ghc-btn-retry');
     expect(html).toContain('ghc-btn-cancel');
+    expect(html).not.toContain('ghc-btn-retry');
+    expect(html).not.toContain('ghc-btn-clear-negative-cache');
   });
 });

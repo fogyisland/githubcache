@@ -106,7 +106,12 @@ export async function POST(
       targetType: 'refresh_job',
       targetId: String(id),
       metadata: {
-        repositoryId: String(updated.repositoryId),
+        // repositoryId is nullable (M31 queue-on-miss repos have no
+        // `repositories` row) — omit it rather than logging the string
+        // "null".
+        ...(updated.repositoryId === null
+          ? {}
+          : { repositoryId: String(updated.repositoryId) }),
         previousStatus: existing.status,
       },
       actorUserId: user.id,

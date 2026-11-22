@@ -45,16 +45,14 @@ export async function AdminJobCard({ job, userTz }: Props): Promise<ReactElement
   const ageMs = Date.now() - job.createdAt.getTime();
   const ageMin = Math.round(ageMs / 60000);
   const repoFullName = `${job.owner}/${job.name}`;
+  // Pending-only card (AdminJobCardGrid feeds this from
+  // `listJobsByStatus('pending')`). The only meaningful action on a
+  // pending job is Cancel — "retry" is rejected by the API for pending
+  // rows (409), and a pending row can never carry the `not_found:`
+  // negative-cache marker, so Retry/Clear do not belong here. Retry and
+  // Clear & re-probe live on the failed / in_progress tables in
+  // QueueSections, where the rows they act on actually render.
   const jobIdStr = job.id.toString();
-
-  // M40 — a `not_found:` lastError is the M32.7.9 negative cache: GitHub
-  // answered 404/410, so the repo is gone (or private). Retrying it can
-  // only produce the same 404, and the API refuses it with a 409. Hide
-  // the Retry button so the operator isn't invited into a dead end, and
-  // explain why instead of silently dropping the control.
-  const isNegativeCached =
-    typeof job.lastError === 'string' && job.lastError.startsWith('not_found:');
-  const canRetry = !isNegativeCached;
 
   return (
     <article className="ghc-admin-job-card" data-status={job.status}>
@@ -87,13 +85,7 @@ export async function AdminJobCard({ job, userTz }: Props): Promise<ReactElement
       {job.lastError ? (
         <p className="ghc-admin-job-card-error">{job.lastError}</p>
       ) : null}
-      {isNegativeCached ? (
-        <p className="ghc-admin-job-card-note">{t('negativeCachedNote')}</p>
-      ) : null}
       <footer className="ghc-admin-job-card-actions">
-        {canRetry ? (
-          <AdminJobActionButton jobId={jobIdStr} action="retry" />
-        ) : null}
         <AdminJobActionButton jobId={jobIdStr} action="cancel" />
       </footer>
     </article>
