@@ -21,6 +21,45 @@ import { prisma } from '@/lib/db/client';
  * caller decides whether to fail-fast (CLI script), log warning
  * (server boot), or fail tests (CI).
  *
+ * ── M40: timezone-correct comparison ─────────────────────────────────
+ * The original implementation compared two timestamps that live on
+ * DIFFERENT time bases, which made every table look drifted on any
+ * host whose MySQL session timezone is not UTC:
+ *
+ *   • `_prisma_migrations.finished_at` is a `DATETIME(3)` column. It has
+ *     no timezone, and Prisma writes `new Date()` into it verbatim, so
+ *     the stored literal is a **UTC wall-clock** value.
+ *   • `information_schema.TABLES.CREATE_TIME` is a `TIMESTAMP`. MySQL
+ *     stores it as UTC but **renders it in `@@session.time_zone`**, so
+ *     the driver hands Node a **local wall-clock** value.
+ *
+ * Subtracting those two in JS therefore produced a constant skew of
+ * exactly the host's UTC offset — 8 hours on the production server
+ * (Asia/Singapore, `@@session.time_zone = 'SYSTEM'`). With the default
+ * 5-minute grace window EVERY table was reported as drifted
+ * (observed: 17/17 tables, driftMin=479), and `/status` showed the
+ * service as degraded for a schema that was perfectly intact.
+ *
+ * The fix performs the comparison **inside MySQL**, where both sides
+ * are reduced to the same wall-clock basis before subtracting:
+ *
+ *   CREATE_TIME (local wall-clock)
+ *     − (TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW()) minutes)   ← offset
+ *     = CREATE_TIME expressed as a UTC wall-clock
+ *
+ * ...which is then directly comparable to the UTC-literal
+ * `finished_at`. `TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())` is
+ * derived purely from the server clock, so it works on hosts whose
+ * `@@session.time_zone` is `SYSTEM` or a fixed offset AND on hosts
+ * with a named zone — no dependency on the `mysql.time_zone_name`
+ * tables (which are empty on stock MySQL 5.7 images, where
+ * `CONVERT_TZ(..., 'Asia/Singapore', ...)` silently returns NULL).
+ *
+ * We deliberately do NOT use `CONVERT_TZ` for this reason, and we do
+ * not use `UNIX_TIMESTAMP()` on `finished_at` because it would
+ * re-interpret that UTC literal as local time and reintroduce the same
+ * 8-hour skew in the opposite direction.
+ *
  * Coverage note: only catches rebuilds AFTER the most recent migration.
  * Rebuilds that pre-date newer migrations but happen to leave the schema
  * consistent won't trip this check. The audit_log / trigger path is the
@@ -57,10 +96,53 @@ const DEFAULT_GRACE_MIN = 5;
 interface MigrationRow {
   finished_at: Date | null;
 }
-interface TableRow {
+
+/**
+ * Row shape returned by the drift probe.
+ *
+ * `createEpoch` is the TRUE UTC epoch of the table's CREATE_TIME
+ * (seconds). `UNIX_TIMESTAMP()` on a TIMESTAMP column converts the
+ * stored UTC instant correctly regardless of the session timezone, so
+ * this value is unambiguous — unlike the raw CREATE_TIME the driver
+ * would hand back, which is already re-interpreted into local time.
+ *
+ * `driftMin` is the drift distance in whole minutes, computed by MySQL
+ * on a common UTC basis. `null` means the comparison could not be made
+ * (e.g. a NULL finished_at).
+ */
+interface DriftProbeRow {
   TABLE_NAME: string;
-  CREATE_TIME: Date;
+  createEpoch: number | bigint | null;
+  driftMin: number | bigint | null;
 }
+
+/**
+ * The information_schema probe.
+ *
+ * `tzOffsetMin` is the host's current UTC offset in minutes, computed
+ * from the server clock. Subtracting it from CREATE_TIME converts the
+ * local wall-clock into the UTC wall-clock that `finished_at` uses.
+ */
+const DRIFT_PROBE_SQL = `
+  SELECT
+    t.TABLE_NAME                                              AS TABLE_NAME,
+    UNIX_TIMESTAMP(t.CREATE_TIME)                             AS createEpoch,
+    TIMESTAMPDIFF(
+      MINUTE,
+      m.last_finished,
+      DATE_SUB(
+        t.CREATE_TIME,
+        INTERVAL (TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())) MINUTE
+      )
+    )                                                        AS driftMin
+  FROM information_schema.TABLES t
+  CROSS JOIN (
+    SELECT MAX(finished_at) AS last_finished FROM _prisma_migrations
+  ) m
+  WHERE t.TABLE_SCHEMA = DATABASE()
+    AND t.TABLE_NAME IN (__TABLE_LIST__)
+  ORDER BY t.TABLE_NAME
+`;
 
 export interface DriftedTable {
   name: string;
@@ -92,6 +174,27 @@ export interface DriftResult {
 }
 
 /**
+ * Build the probe SQL with the table list interpolated.
+ *
+ * `$queryRawUnsafe` is required because `DATABASE()` must be passed as
+ * a raw SQL token. Prisma's `$queryRaw` tagged template treats
+ * `DATABASE()` as a parameter binding, which yields zero rows — we hit
+ * this exact bug on the first dev:server boot and the log showed
+ * tablesScanned: 0 even though the DB clearly had 3+ tables.
+ */
+function buildProbeSql(): string {
+  const list = DRIFT_CHECK_TABLES.map((t) => `'${t}'`).join(',');
+  return DRIFT_PROBE_SQL.replace('__TABLE_LIST__', list);
+}
+
+/** Normalize a MySQL numeric (number | bigint | string) to a JS number. */
+function toNumber(value: number | bigint | string | null): number | null {
+  if (value === null || value === undefined) return null;
+  const n = typeof value === 'bigint' ? Number(value) : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
  * Run the schema-drift check against the current Prisma-connected database.
  *
  * Pure read: no side effects on the DB or the Prisma client. Safe to call
@@ -120,13 +223,7 @@ export async function checkDrift(
       //       expected tables are present, that's a clean state, not drift.
       // Distinguish by re-running the information_schema probe: if every
       // table we care about exists, the DB is initialized — ok: true.
-      const tables = (await prisma.$queryRawUnsafe(`
-        SELECT TABLE_NAME, CREATE_TIME
-        FROM information_schema.TABLES
-        WHERE TABLE_SCHEMA = DATABASE()
-          AND TABLE_NAME IN (${DRIFT_CHECK_TABLES.map((t) => `'${t}'`).join(',')})
-        ORDER BY TABLE_NAME
-      `)) as TableRow[];
+      const tables = await runProbe();
       const foundNames = new Set(tables.map((t) => t.TABLE_NAME));
       const missing: string[] = [];
       for (const expected of DRIFT_CHECK_TABLES) {
@@ -160,18 +257,7 @@ export async function checkDrift(
       };
     }
 
-    // Use $queryRawUnsafe so DATABASE() is passed as a raw SQL token.
-    // Prisma's $queryRaw tagged template literal treats DATABASE() as
-    // a parameter binding, which yields zero rows — we hit this exact
-    // bug on the first dev:server boot and the log showed
-    // tablesScanned: 0 even though the DB clearly had 3+ tables.
-    const tables = (await prisma.$queryRawUnsafe(`
-      SELECT TABLE_NAME, CREATE_TIME
-      FROM information_schema.TABLES
-      WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME IN (${DRIFT_CHECK_TABLES.map((t) => `'${t}'`).join(',')})
-      ORDER BY TABLE_NAME
-    `)) as TableRow[];
+    const tables = await runProbe();
 
     const graceMs = graceMin * 60 * 1000;
     const drifted: DriftedTable[] = [];
@@ -189,12 +275,21 @@ export async function checkDrift(
     }
 
     for (const t of tables) {
-      const driftMs = t.CREATE_TIME.getTime() - lastFinishedAt.getTime();
-      if (driftMs > graceMs) {
+      // MySQL already computed the drift on a common UTC basis, so the
+      // comparison here is a plain integer comparison — no timezone
+      // arithmetic in JS.
+      const driftMin = toNumber(t.driftMin);
+      if (driftMin === null) {
+        // The comparison could not be made (e.g. NULL finished_at on the
+        // MAX() side). Treat as healthy rather than falsely drifting.
+        healthy.push(t.TABLE_NAME);
+        continue;
+      }
+      if (driftMin * 60_000 > graceMs) {
         drifted.push({
           name: t.TABLE_NAME,
-          createTime: t.CREATE_TIME,
-          driftMin: Math.round(driftMs / 60_000),
+          createTime: epochToDate(t.createEpoch),
+          driftMin,
         });
       } else {
         healthy.push(t.TABLE_NAME);
@@ -227,6 +322,27 @@ export async function checkDrift(
       error: e instanceof Error ? e.message : String(e),
     };
   }
+}
+
+/**
+ * Execute the information_schema probe.
+ *
+ * Kept separate so both the "no migrations" branch and the normal
+ * branch share exactly one SQL definition (and therefore one timezone
+ * convention).
+ */
+async function runProbe(): Promise<DriftProbeRow[]> {
+  const rows = (await prisma.$queryRawUnsafe(
+    buildProbeSql(),
+  )) as DriftProbeRow[];
+  return rows;
+}
+
+/** Build a Date from a MySQL epoch-seconds value. */
+function epochToDate(epoch: number | bigint | null): Date {
+  const n = toNumber(epoch);
+  if (n === null) return new Date(0);
+  return new Date(n * 1000);
 }
 
 /** Returns the schema name of the current connection (DATABASE()). */
