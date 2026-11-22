@@ -2749,6 +2749,15 @@ a {
     gap: 0.375rem;
     margin-top: auto;
   }
+  /* M40 — explains why the Retry button is hidden on a negatively
+     cached (repo-not-found) job. Muted, non-alarming: the 404 itself
+     is already rendered above in the danger-coloured error line. */
+  .ghc-admin-job-card-note {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--text-tertiary);
+  }
   .ghc-btn-retry { color: var(--color-accent, #2563EB); }
   .ghc-btn-cancel { color: var(--color-danger, #DC2626); }
   .ghc-admin-hint {

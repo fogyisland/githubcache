@@ -74,6 +74,38 @@ export async function POST(
     return apiError('conflict', 'job already in non-retryable status', {}, req);
   }
 
+  // M40 — a job whose `lastError` carries the `not_found:` marker is
+  // the M32.7.9 negative cache: GitHub answered 404/410, so the repo
+  // does not exist (or is private). Retrying it can only produce the
+  // same 404.
+  //
+  // The old behaviour (flip to 'pending' + `lastError: null`) silently
+  // broke that contract in two ways:
+  //   1. It wiped the `not_found:` marker, so `findNotFoundJob()` no
+  //      longer matched the row.
+  //   2. It put the row back into `status='pending'`, which
+  //      `claimBatch()` DOES pick up — so the scheduler re-fetched the
+  //      dead repo from GitHub, burning pool quota on a guaranteed 404,
+  //      and every subsequent public submit for that repo re-queued
+  //      another copy (see `enqueueRefresh`, which only dedupes against
+  //      `status='pending'` rows).
+  //
+  // Refuse the retry instead. An operator who genuinely needs to
+  // re-probe a repo (it may have been made public again) should clear
+  // the marker explicitly — see the admin refresh-jobs page — rather
+  // than have a generic "retry" button resurrect a terminal 404.
+  const isNegativeCached =
+    typeof existing.lastError === 'string' &&
+    existing.lastError.startsWith('not_found:');
+  if (isNegativeCached) {
+    return apiError(
+      'conflict',
+      'job is negatively cached (repo not found); clear the not_found marker to re-probe',
+      {},
+      req,
+    );
+  }
+
   try {
     // Conditional update: only flip if the status is still what we
     // observed. If the scheduler/another admin raced us, the update

@@ -935,7 +935,8 @@
         "enqueued": "Enqueued",
         "ageMin": "{min}m old",
         "ageNow": "just now",
-        "error": "Last error"
+        "error": "Last error",
+        "negativeCachedNote": "Repo not found — negatively cached, retry disabled. Clear the marker to re-probe."
       },
       "retry": {
         "btn": "Retry"

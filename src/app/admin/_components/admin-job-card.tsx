@@ -47,6 +47,15 @@ export async function AdminJobCard({ job, userTz }: Props): Promise<ReactElement
   const repoFullName = `${job.owner}/${job.name}`;
   const jobIdStr = job.id.toString();
 
+  // M40 — a `not_found:` lastError is the M32.7.9 negative cache: GitHub
+  // answered 404/410, so the repo is gone (or private). Retrying it can
+  // only produce the same 404, and the API refuses it with a 409. Hide
+  // the Retry button so the operator isn't invited into a dead end, and
+  // explain why instead of silently dropping the control.
+  const isNegativeCached =
+    typeof job.lastError === 'string' && job.lastError.startsWith('not_found:');
+  const canRetry = !isNegativeCached;
+
   return (
     <article className="ghc-admin-job-card" data-status={job.status}>
       <header className="ghc-admin-job-card-head">
@@ -78,8 +87,13 @@ export async function AdminJobCard({ job, userTz }: Props): Promise<ReactElement
       {job.lastError ? (
         <p className="ghc-admin-job-card-error">{job.lastError}</p>
       ) : null}
+      {isNegativeCached ? (
+        <p className="ghc-admin-job-card-note">{t('negativeCachedNote')}</p>
+      ) : null}
       <footer className="ghc-admin-job-card-actions">
-        <AdminJobActionButton jobId={jobIdStr} action="retry" />
+        {canRetry ? (
+          <AdminJobActionButton jobId={jobIdStr} action="retry" />
+        ) : null}
         <AdminJobActionButton jobId={jobIdStr} action="cancel" />
       </footer>
     </article>
