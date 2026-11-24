@@ -937,8 +937,7 @@
         "enqueued": "入队时间",
         "ageMin": "{min} 分钟前",
         "ageNow": "刚刚",
-        "error": "最近错误",
-        "negativeCachedNote": "仓库不存在——已负缓存，禁用重试。若仓库已恢复，可用「清除并重新探测」。"
+        "error": "最近错误"
       },
       "retry": {
         "btn": "重试"

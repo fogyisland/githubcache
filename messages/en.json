@@ -937,8 +937,7 @@
         "enqueued": "Enqueued",
         "ageMin": "{min}m old",
         "ageNow": "just now",
-        "error": "Last error",
-        "negativeCachedNote": "Repo not found — negatively cached, retry disabled. Use \"Clear & re-probe\" if it has come back."
+        "error": "Last error"
       },
       "retry": {
         "btn": "Retry"
