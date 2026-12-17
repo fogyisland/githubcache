@@ -47,6 +47,8 @@ vi.mock('@/lib/github/pool', () => ({
     return pickQueue.queue.shift() ?? null;
   }),
   recordUsage: vi.fn(() => Promise.resolve()),
+  markTokenInvalid: vi.fn(() => Promise.resolve()),
+  nextAvailableAt: vi.fn(() => null),
   getBackoff: vi.fn(() => 10),
   shutdownPool: vi.fn(() => Promise.resolve()),
   poolSize: vi.fn(() => pickQueue.queue.length + 1),
@@ -177,6 +179,56 @@ describe('refreshOne on 404 (M32.7.9 — negative cache, no repositories row)', 
   });
 });
 
+describe('refreshOne on 404 with sibling jobs referencing the repository (FK RESTRICT)', () => {
+  it('clears every refresh_jobs.repositoryId before deleting the repositories row', async () => {
+    pickQueue.push({ id: BigInt(1), octokit: fakeOctokit() });
+    server.use(ghNotFound());
+
+    const repo = await prisma.repository.create({
+      data: {
+        owner: TEST_OWNER,
+        name: 'orphan',
+        node: {} as object as never,
+        metadata: { stars: 1 } as object as never,
+        defaultBranch: 'main',
+        stars: 1,
+        fetchStatus: 'ok',
+        lastFetchedAt: new Date(),
+      },
+    });
+    // A sibling job (e.g. an old per-facet job) still points at the
+    // repository. The 1.0 schema FK is ON DELETE RESTRICT, so the delete
+    // fails unless the 404 path nulls out every referencing row first.
+    const sibling = await prisma.refreshJob.create({
+      data: {
+        owner: TEST_OWNER,
+        name: 'orphan',
+        repositoryId: repo.id,
+        status: 'done',
+        lastError: null,
+        scheduledFor: new Date(),
+      },
+    });
+
+    const job = await claimOrphan({ repositoryId: repo.id });
+    const result = await refreshOne(job);
+    expect(result.status).toBe('done');
+
+    const gone = await prisma.repository.findUnique({
+      where: { owner_name: { owner: TEST_OWNER, name: 'orphan' } },
+    });
+    expect(gone).toBeNull();
+
+    const refreshed = await prisma.refreshJob.findUnique({ where: { id: job.id } });
+    expect(refreshed?.status).toBe('failed');
+    expect(refreshed?.repositoryId).toBeNull();
+    expect(refreshed?.lastError?.startsWith('not_found:')).toBe(true);
+
+    const siblingAfter = await prisma.refreshJob.findUnique({ where: { id: sibling.id } });
+    expect(siblingAfter?.repositoryId).toBeNull();
+  });
+});
+
 describe('refreshOne on 410 (M32.7.9 — negative cache, no repositories row)', () => {
   it('DELETEs repositories row; refresh_job status=failed with lastError "not_found: 410 ..."', async () => {
     pickQueue.push({ id: BigInt(1), octokit: fakeOctokit() });
@@ -197,6 +249,45 @@ describe('refreshOne on 410 (M32.7.9 — negative cache, no repositories row)', 
     expect(refreshed?.status).toBe('failed');
     expect(refreshed?.lastError?.startsWith('not_found:')).toBe(true);
     expect(refreshed?.lastError).toContain('410');
+  });
+});
+
+describe('refreshOne on 404 — pending duplicates are dequeued', () => {
+  it('marks queued duplicate jobs for the same repo failed with the not_found marker', async () => {
+    pickQueue.push({ id: BigInt(1), octokit: fakeOctokit() });
+    server.use(ghNotFound());
+
+    const duplicate = await prisma.refreshJob.create({
+      data: {
+        owner: TEST_OWNER,
+        name: 'orphan',
+        repositoryId: null,
+        priority: 70,
+        scheduledFor: new Date(),
+        status: 'pending',
+        attempts: 0,
+        lastError: null,
+      },
+    });
+
+    const job = await claimOrphan();
+    const result = await refreshOne(job);
+    expect(result.status).toBe('done');
+
+    const after = await prisma.refreshJob.findUnique({ where: { id: duplicate.id } });
+    expect(after?.status).toBe('failed');
+    expect(after?.lastError?.startsWith('not_found:')).toBe(true);
+    expect(after?.scheduledFor.getTime()).toBeGreaterThan(Date.now());
+    expect(after?.lockedUntil).toBeNull();
+
+    // And lookupRepo now short-circuits: no new pending job is created.
+    const { lookupRepo } = await import('@/lib/cache/lookup');
+    const lookup = await lookupRepo(TEST_OWNER, 'orphan');
+    expect(lookup.fetch_status).toBe('not_found');
+    const pendingCount = await prisma.refreshJob.count({
+      where: { owner: TEST_OWNER, name: 'orphan', status: 'pending' },
+    });
+    expect(pendingCount).toBe(0);
   });
 });
 

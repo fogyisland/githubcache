@@ -34,6 +34,28 @@ const positiveIntWithDefault = (dflt: number) =>
     z.coerce.number().int().positive().default(dflt),
   );
 
+/**
+ * Safe boolean env parser. Standard `z.coerce.boolean()` invokes `Boolean(v)`,
+ * which turns the string `"false"` or `"0"` into `true`. This preprocessor
+ * maps `"false" | "0" | "no" | "off"` to `false` and empty strings to `undefined`
+ * so `.default(dflt)` takes effect cleanly.
+ */
+const booleanWithDefault = (dflt: boolean) =>
+  z.preprocess((v: unknown) => {
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'string') {
+      const normalized = v.trim().toLowerCase();
+      if (normalized === '') return undefined;
+      if (normalized === 'true' || normalized === '1' || normalized === 'yes' || normalized === 'on') {
+        return true;
+      }
+      if (normalized === 'false' || normalized === '0' || normalized === 'no' || normalized === 'off') {
+        return false;
+      }
+    }
+    return v;
+  }, z.boolean().default(dflt));
+
 const schema = z.object({
   // M28.bug16 — DATABASE_URL is OPTIONAL in the schema so the build
   // (`next build` page-data collection) can succeed before the wizard
@@ -135,6 +157,13 @@ const schema = z.object({
   // M25 — Optional override for the SMTP_FROM header. Used by the
   // "send test" button so admins can verify a specific sender identity.
   EMAIL_FROM_DEFAULT: z.string().email().optional(),
+  // Extra GitHub repository extraction switches (default ON). Each enabled
+  // endpoint adds 1 non-fatal API call on a 200 core refresh (skipped on 304).
+  GITHUB_FETCH_LANGUAGES: booleanWithDefault(true),
+  GITHUB_FETCH_CONTRIBUTORS: booleanWithDefault(true),
+  GITHUB_FETCH_TAGS: booleanWithDefault(true),
+  GITHUB_FETCH_README: booleanWithDefault(true),
+  GITHUB_README_MAX_CHARS: positiveIntWithDefault(8_192),
 });
 
 type ParsedEnv = z.infer<typeof schema>;

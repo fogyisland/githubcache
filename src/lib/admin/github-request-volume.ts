@@ -1,6 +1,13 @@
 import { prisma } from '@/lib/db/client';
 
-export type GithubEndpoint = 'core' | 'releases' | 'branches';
+export type GithubEndpoint =
+  | 'core'
+  | 'releases'
+  | 'branches'
+  | 'languages'
+  | 'contributors'
+  | 'tags'
+  | 'readme';
 
 export interface GithubRequestVolumeBucket {
   hour: Date;

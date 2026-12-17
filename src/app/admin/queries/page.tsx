@@ -4,9 +4,7 @@ import { cookies } from 'next/headers';
 import { getTranslations } from 'next-intl/server';
 import { validateSession } from '@/lib/auth/session';
 import {
-  totalRequests,
-  cacheHitRate,
-  avgLatency,
+  requestLogSummary,
   activeApiKeyCount,
   topRepos,
   topKeys,
@@ -78,10 +76,8 @@ export default async function AdminQueriesPage({
     }
   }
 
-  const [total, hitRate, avg, activeKeys, repos, keys, recent] = await Promise.all([
-    totalRequests(from, to),
-    cacheHitRate(from, to),
-    avgLatency(from, to),
+  const [summary, activeKeys, repos, keys, recent] = await Promise.all([
+    requestLogSummary(from, to),
     activeApiKeyCount(from, to),
     topRepos(from, to, 10),
     topKeys(from, to, 10),
@@ -100,9 +96,9 @@ export default async function AdminQueriesPage({
       />
       <QueriesDateRange />
       <QueriesKpis
-        totalRequests={total}
-        cacheHitRate={hitRate}
-        avgLatencyMs={avg}
+        totalRequests={summary.total}
+        cacheHitRate={summary.hitRate}
+        avgLatencyMs={summary.avgLatencyMs}
         activeApiKeys={activeKeys}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

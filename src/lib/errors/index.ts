@@ -23,8 +23,8 @@ export class AuthError extends AppError {
 }
 
 export class NotFoundError extends AppError {
-  constructor(message: string) {
-    super('NOT_FOUND', 404, message);
+  constructor(message: string, status = 404) {
+    super('NOT_FOUND', status, message);
   }
 }
 
@@ -41,7 +41,14 @@ export class GitHubError extends AppError {
 }
 
 export class GitHubUnavailable extends AppError {
-  constructor(message: string) {
+  /**
+   * Earliest time at which a retry can succeed (e.g. the soonest token
+   * rate-limit reset). `null` when unknown (no tokens configured at all):
+   * callers should then wait for the pool to notify instead of polling.
+   */
+  public readonly retryAt: Date | null;
+  constructor(message: string, retryAt: Date | null = null) {
     super('GITHUB_UNAVAILABLE', 503, message);
+    this.retryAt = retryAt;
   }
 }

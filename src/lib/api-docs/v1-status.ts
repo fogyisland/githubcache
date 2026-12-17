@@ -59,9 +59,15 @@ async function loadDrift(): Promise<DriftResult | null> {
   return value;
 }
 
+const DEFAULT_STATUS_CACHE_MS = 5_000;
+let statusCache: { at: number; value: V1Status | null } | null = null;
+let statusInFlight: Promise<V1Status | null> | null = null;
+
 /** Test hook — clear the drift cache so the next call probes fresh. */
 export function resetStatusDriftCache(): void {
   driftCache = null;
+  statusCache = null;
+  statusInFlight = null;
 }
 
 /**
@@ -71,11 +77,36 @@ export function resetStatusDriftCache(): void {
  * Used by:
  *   - src/app/api/v1/status/route.ts (HTTP boundary)
  *   - src/app/docs/_components/live-status-widget.tsx (docs landing widget)
+ *   - src/app/page.tsx (SSR initial data for StatsBar)
  *
  * Returns `null` when the DB is unreachable so the caller can decide whether
  * to render a degraded badge (widget) or return 503 (route).
  */
 export async function collectV1Status(): Promise<V1Status | null> {
+  const useCache = driftCacheTtlMs() > 0;
+  const now = Date.now();
+  if (useCache && statusCache !== null && now - statusCache.at < DEFAULT_STATUS_CACHE_MS) {
+    return statusCache.value;
+  }
+  if (useCache && statusInFlight !== null) {
+    return statusInFlight;
+  }
+  const run = collectV1StatusUncached().then((val) => {
+    if (useCache) {
+      statusCache = { at: Date.now(), value: val };
+    }
+    return val;
+  });
+  if (useCache) {
+    statusInFlight = run.finally(() => {
+      statusInFlight = null;
+    });
+    return statusInFlight;
+  }
+  return run;
+}
+
+async function collectV1StatusUncached(): Promise<V1Status | null> {
   let dbUp = false;
   try {
     await prisma.$queryRaw`SELECT 1`;

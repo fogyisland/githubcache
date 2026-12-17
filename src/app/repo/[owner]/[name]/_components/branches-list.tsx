@@ -42,6 +42,7 @@ export async function BranchesList({
           const shaUrl = br.commit_sha
             ? `${repoUrl}/commit/${br.commit_sha}`
             : null;
+          const commitHref = br.commit_url ?? shaUrl;
           return (
             <li
               key={br.name}
@@ -65,9 +66,9 @@ export async function BranchesList({
                 </span>
               )}
               {br.commit_sha ? (
-                shaUrl ? (
+                commitHref ? (
                   <a
-                    href={shaUrl}
+                    href={commitHref}
                     target="_blank"
                     rel="noreferrer noopener"
                     className="ghc-link font-mono text-xs text-[color:var(--color-ink-muted)]"

@@ -66,6 +66,26 @@ export function _resetAutoPauseForTesting(): void {
 }
 
 /**
+ * Called by `github/pool.ts` when tokens are added or re-enabled via the
+ * admin API or `pool-watcher`. Wakes the scheduler if it auto-paused due
+ * to having zero active tokens.
+ */
+export function notifyTokensAvailable(): void {
+  if (!autoPaused) return;
+  const status = poolStatus();
+  if (status.active > 0) {
+    autoPaused = false;
+    if (autoResumeTimer) {
+      clearTimeout(autoResumeTimer);
+      autoResumeTimer = null;
+    }
+    resume();
+    resumeRefreshTick();
+    logger.info('github tokens available again; auto-resumed scheduler');
+  }
+}
+
+/**
  * One scheduler tick: claim a batch of pending jobs and process them concurrently.
  *
  * Each claimed job is passed to refreshOne, which handles all status transitions
@@ -99,6 +119,19 @@ export async function runTick(): Promise<TickResult> {
         'all github tokens exhausted; auto-paused scheduler until rate-limit reset',
       );
       if (status.earliestReset) scheduleAutoResume(status.earliestReset, 'token resetAt');
+    }
+    return { claimed: 0, done: 0, pending: 0, failed: 0 };
+  }
+
+  // No tokens configured or all tokens disabled -> auto-pause the tick
+  // interval completely so the scheduler consumes 0 CPU / 0 DB queries until
+  // pool.ts notifies us that an active token is available again.
+  if (status.active === 0 && status.exhausted === 0) {
+    if (!autoPaused) {
+      autoPaused = true;
+      pause();
+      pauseRefreshTick();
+      logger.warn('no active github tokens in pool; auto-paused scheduler until a token is enabled');
     }
     return { claimed: 0, done: 0, pending: 0, failed: 0 };
   }

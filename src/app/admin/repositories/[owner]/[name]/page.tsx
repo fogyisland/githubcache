@@ -16,6 +16,20 @@ import {
   bucketRepoNode,
   NodeBucketSection,
 } from '@/lib/admin/repo-node-sections';
+import {
+  getCloneUrl,
+  getContributors,
+  getFork,
+  getIsTemplate,
+  getLanguages,
+  getOpenIssues,
+  getParent,
+  getReadme,
+  getSizeKb,
+  getSshUrl,
+  getTags,
+  getVisibility,
+} from '@/lib/repo/metadata';
 
 interface PageProps {
   params: Promise<{ owner: string; name: string }>;
@@ -128,6 +142,18 @@ export default async function AdminRepositoryDetailPage({
 
  const repoIdString = repo.id.toString();
  const canonicalId = `${owner}/${name}`;
+ const visibility = getVisibility(repo.metadata);
+ const isFork = getFork(repo.metadata);
+ const isTemplate = getIsTemplate(repo.metadata);
+ const openIssues = getOpenIssues(repo.metadata);
+ const sizeKb = getSizeKb(repo.metadata);
+ const parent = getParent(repo.metadata);
+ const cloneUrl = getCloneUrl(repo.metadata);
+ const sshUrl = getSshUrl(repo.metadata);
+ const languages = getLanguages(repo.metadata);
+ const contributors = getContributors(repo.metadata);
+ const tags = getTags(repo.metadata);
+ const readme = getReadme(repo.metadata);
 
  const [refreshJobs, auditRows, releases, branches, counts] = await Promise.all([
  prisma.refreshJob.findMany({
@@ -411,6 +437,58 @@ export default async function AdminRepositoryDetailPage({
  <dt>{t('branchesCount')}</dt>
  <dd>{counts?._count.branches ?? 0}</dd>
  </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('visibility')}</dt>
+ <dd>{visibility ?? (repo.private ? 'private' : 'public')}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('fork')}</dt>
+ <dd>{isFork ? (parent ? parent.full_name : 'yes') : 'no'}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('template')}</dt>
+ <dd>{isTemplate ? 'yes' : 'no'}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('openIssues')}</dt>
+ <dd>{openIssues ?? '—'}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('size')}</dt>
+ <dd>{sizeKb !== null ? `${sizeKb} KB` : '—'}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('languagesCount')}</dt>
+ <dd>{languages.length}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('contributorsCount')}</dt>
+ <dd>{contributors.length}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('tagsCount')}</dt>
+ <dd>{tags.length}</dd>
+ </div>
+ <div className="ghc-admin-detail-row">
+ <dt>{t('readme')}</dt>
+ <dd>{readme ? readme.path : '—'}</dd>
+ </div>
+ {cloneUrl && (
+ <div className="ghc-admin-detail-row">
+ <dt>{t('cloneUrl')}</dt>
+ <dd>
+ <code className="ghc-admin-mono">{cloneUrl}</code>
+ </dd>
+ </div>
+ )}
+ {sshUrl && (
+ <div className="ghc-admin-detail-row">
+ <dt>{t('sshUrl')}</dt>
+ <dd>
+ <code className="ghc-admin-mono">{sshUrl}</code>
+ </dd>
+ </div>
+ )}
  </dl>
 
  {/* Collapsible node JSON preview — bucketed by operator-meaningful
@@ -435,6 +513,59 @@ export default async function AdminRepositoryDetailPage({
  </button>
  </form>
  </section>
+
+ {(languages.length > 0 || contributors.length > 0 || tags.length > 0 || readme) && (
+ <section className="ghc-admin-detail-card">
+ <h2 className="ghc-admin-section-title">{t('extrasHeading')}</h2>
+ {languages.length > 0 && (
+ <div className="mb-3">
+ <h3 className="ghc-section-eyebrow">{t('extrasLanguages')}</h3>
+ <ul className="mt-1 space-y-1 text-sm">
+ {languages.slice(0, 10).map((lang) => (
+ <li key={lang.name} className="flex items-baseline justify-between gap-3">
+ <span>{lang.name}</span>
+ <span className="ghc-admin-mono">{lang.percentage.toFixed(1)}% · {lang.bytes} B</span>
+ </li>
+ ))}
+ </ul>
+ </div>
+ )}
+ {contributors.length > 0 && (
+ <div className="mb-3">
+ <h3 className="ghc-section-eyebrow">{t('extrasContributors')}</h3>
+ <ul className="mt-1 space-y-1 text-sm">
+ {contributors.slice(0, 10).map((c) => (
+ <li key={c.login} className="flex items-baseline justify-between gap-3">
+ <span className="ghc-admin-mono">{c.login}</span>
+ <span className="ghc-admin-mono">{c.contributions}</span>
+ </li>
+ ))}
+ </ul>
+ </div>
+ )}
+ {tags.length > 0 && (
+ <div className="mb-3">
+ <h3 className="ghc-section-eyebrow">{t('extrasTags')}</h3>
+ <div className="mt-1 flex flex-wrap gap-1">
+ {tags.slice(0, 20).map((tag) => (
+ <span key={tag.name} className="ghc-admin-chip ghc-admin-chip-neutral">
+ <code className="ghc-admin-mono">{tag.name}</code>
+ </span>
+ ))}
+ </div>
+ </div>
+ )}
+ {readme && (
+ <div>
+ <h3 className="ghc-section-eyebrow">{t('extrasReadme')}</h3>
+ <p className="mt-1 text-sm">
+ <code className="ghc-admin-mono">{readme.path}</code> · {readme.size} B
+ {readme.truncated ? ` · ${t('extrasTruncated')}` : ''}
+ </p>
+ </div>
+ )}
+ </section>
+ )}
 
  <section>
  <h2 className="ghc-admin-section-title">

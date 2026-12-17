@@ -117,6 +117,34 @@ describe('lookupRepo negative cache (M32.7.9)', () => {
     expect(jobs.some((j) => j.status === 'pending')).toBe(true);
   });
 
+  it('ignores per-facet (kind=releases) not_found markers — only a core 404 poisons the repo', async () => {
+    // A /releases 404 marks its facet job failed with the not_found marker
+    // but keeps the repo alive; lookupRepo must still be able to enqueue a
+    // core job for it.
+    await prisma.refreshJob.create({
+      data: {
+        owner: TEST_OWNER,
+        name: 'facet-only',
+        kind: 'releases',
+        repositoryId: null,
+        priority: 0,
+        scheduledFor: new Date(Date.now() + 365 * 24 * 60 * 60_000),
+        status: 'failed',
+        attempts: 1,
+        lastError: 'not_found: 404 Releases endpoint gone',
+        lockedUntil: null,
+      },
+    });
+
+    const result = await lookupRepo(TEST_OWNER, 'facet-only');
+    expect(result.fetch_status).toBe('pending');
+
+    const pending = await prisma.refreshJob.count({
+      where: { owner: TEST_OWNER, name: 'facet-only', status: 'pending', kind: 'core' },
+    });
+    expect(pending).toBe(1);
+  });
+
   it('cold-cache miss on a fresh (owner, name) still enqueues — no false negative cache hit', async () => {
     // No row of any kind in either table for this owner/name.
     const result = await lookupRepo(TEST_OWNER, 'fresh-repo');

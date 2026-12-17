@@ -153,14 +153,15 @@ export async function GET(req: Request): Promise<Response> {
  * the export was capped, since CSV (RFC 4180) has no standard comment.
  */
 async function exportCsv(where: Prisma.AuditLogWhereInput): Promise<Response> {
-  const total = await prisma.auditLog.count({ where });
+  const [total, rows] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: EXPORT_MAX_ROWS,
+    }),
+  ]);
   const truncated = total > EXPORT_MAX_ROWS;
-
-  const rows = await prisma.auditLog.findMany({
-    where,
-    orderBy: { createdAt: 'desc' },
-    take: EXPORT_MAX_ROWS,
-  });
 
   const actorIds = [
     ...new Set(rows.map((r) => r.actorUserId).filter((id): id is bigint => id !== null)),

@@ -3,19 +3,35 @@ import {
   formatCount,
   formatDate,
   getArchived,
+  getCloneUrl,
+  getContributors,
   getCreatedAt,
   getDefaultBranch,
   getDescription,
   getDisabled,
+  getFeatures,
+  getFork,
   getForks,
+  getFullName,
   getHomepage,
   getHtmlUrl,
+  getIsTemplate,
   getLanguage,
+  getLanguages,
+  getLicenseFullName,
   getLicenseName,
+  getOpenIssues,
+  getOwner,
+  getParent,
   getPushedAt,
+  getReadme,
+  getSizeKb,
+  getSshUrl,
   getStars,
+  getTags,
   getTopics,
   getUpdatedAt,
+  getVisibility,
   getWatchers,
 } from '@/lib/repo/metadata';
 
@@ -155,6 +171,153 @@ describe('repo metadata helpers', () => {
     });
     it('returns – for invalid string', () => {
       expect(formatDate('not-a-date')).toBe('–');
+    });
+  });
+
+  describe('enriched core field getters', () => {
+    it('reads clone/ssh/fullName/htmlUrl and tolerates snake_case keys', () => {
+      expect(getSizeKb({ sizeKb: 128 })).toBe(128);
+      expect(getSizeKb({})).toBeNull();
+      expect(getVisibility({ visibility: 'internal' })).toBe('internal');
+      expect(getVisibility({})).toBeNull();
+      expect(getFork({ fork: true })).toBe(true);
+      expect(getFork({})).toBe(false);
+      expect(getIsTemplate({ isTemplate: true })).toBe(true);
+      expect(getIsTemplate({})).toBe(false);
+      expect(getOpenIssues({ openIssues: 4 })).toBe(4);
+      expect(getOpenIssues({})).toBeNull();
+      expect(getLicenseFullName({ licenseName: 'MIT License' })).toBe('MIT License');
+      expect(getLicenseFullName({})).toBeNull();
+
+      const snake = {
+        full_name: 'o/r',
+        html_url: 'https://github.com/o/r',
+        clone_url: 'https://github.com/o/r.git',
+        ssh_url: 'git@github.com:o/r.git',
+      };
+      expect(getFullName(snake)).toBe('o/r');
+      expect(getCloneUrl(snake)).toBe('https://github.com/o/r.git');
+      expect(getSshUrl(snake)).toBe('git@github.com:o/r.git');
+    });
+
+    it('parses owner / parent projections defensively', () => {
+      const meta = {
+        owner: {
+          login: 'octocat',
+          id: 1,
+          type: 'User',
+          avatar_url: 'https://avatars.example/octocat',
+          html_url: 'https://github.com/octocat',
+        },
+        parent: {
+          full_name: 'up/r',
+          html_url: 'https://github.com/up/r',
+          default_branch: 'main',
+          stars: 5,
+        },
+      };
+      expect(getOwner(meta)).toEqual({
+        login: 'octocat',
+        id: 1,
+        type: 'User',
+        avatar_url: 'https://avatars.example/octocat',
+        html_url: 'https://github.com/octocat',
+      });
+      expect(getParent(meta)).toEqual({
+        full_name: 'up/r',
+        html_url: 'https://github.com/up/r',
+        default_branch: 'main',
+        stars: 5,
+      });
+      expect(getOwner({})).toBeNull();
+      expect(getOwner({ owner: { login: '' } })).toBeNull();
+      expect(getParent({})).toBeNull();
+      expect(getParent({ parent: { full_name: 'x/y' } })).toEqual({
+        full_name: 'x/y',
+        html_url: 'https://github.com/x/y',
+        default_branch: null,
+        stars: 0,
+      });
+    });
+
+    it('parses feature flags with safe defaults', () => {
+      expect(getFeatures({})).toBeNull();
+      const f = getFeatures({ features: { has_wiki: true } });
+      expect(f).toEqual({
+        has_issues: true,
+        has_projects: false,
+        has_wiki: true,
+        has_pages: false,
+        has_discussions: false,
+        has_downloads: true,
+        allow_forking: true,
+        web_commit_signoff_required: false,
+      });
+    });
+
+    it('parses languages / contributors / tags and drops malformed entries', () => {
+      expect(getLanguages({})).toEqual([]);
+      expect(
+        getLanguages({
+          languages: [
+            { name: 'TS', bytes: 100, percentage: 100 },
+            { bytes: 5 },
+            'bad',
+          ],
+        }),
+      ).toEqual([{ name: 'TS', bytes: 100, percentage: 100 }]);
+
+      expect(getContributors({})).toEqual([]);
+      expect(
+        getContributors({
+          contributors: [
+            { login: 'bob', id: 2, avatar_url: null, html_url: 'https://github.com/bob', type: 'User', contributions: 9 },
+            { contributions: 1 },
+          ],
+        }),
+      ).toEqual([
+        { login: 'bob', id: 2, avatar_url: null, html_url: 'https://github.com/bob', type: 'User', contributions: 9 },
+      ]);
+
+      expect(getTags({})).toEqual([]);
+      expect(
+        getTags({
+          tags: [
+            {
+              name: 'v1',
+              commit_sha: 'abc',
+              commit_url: 'https://api.github.com/repos/o/r/commits/abc',
+              tarball_url: null,
+              zipball_url: null,
+            },
+            { commit_sha: 'x' },
+          ],
+        }),
+      ).toEqual([
+        {
+          name: 'v1',
+          commit_sha: 'abc',
+          commit_url: 'https://api.github.com/repos/o/r/commits/abc',
+          tarball_url: null,
+          zipball_url: null,
+        },
+      ]);
+    });
+
+    it('parses readme summary and returns null for missing/malformed', () => {
+      expect(getReadme({})).toBeNull();
+      expect(getReadme({ readme: 'nope' })).toBeNull();
+      const readme = {
+        name: 'README.md',
+        path: 'README.md',
+        size: 12,
+        sha: 'abc',
+        html_url: 'https://github.com/o/r/blob/main/README.md',
+        download_url: null,
+        content: '# hi',
+        truncated: false,
+      };
+      expect(getReadme({ readme })).toEqual(readme);
     });
   });
 });

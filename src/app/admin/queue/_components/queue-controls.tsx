@@ -30,14 +30,25 @@ export function QueueControls({ isPaused, pausedAt, tz }: Props): ReactElement {
   const t = useTranslations('admin.queue.controls');
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [autoRefreshPaused, setAutoRefreshPaused] = useState(false);
   const [result, setResult] = useState<{ ok: true; claimed: number; done: number; pending: number; failed: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Auto-refresh the page every 2s so the queue tables + KPIs stay live.
+  // Auto-refresh the page every 5s when the tab is visible and not paused by operator.
   useEffect(() => {
-    const id = window.setInterval(() => router.refresh(), 2000);
-    return () => window.clearInterval(id);
-  }, [router]);
+    if (autoRefreshPaused) return;
+    const refreshIfVisible = (): void => {
+      if (document.visibilityState === 'visible') {
+        router.refresh();
+      }
+    };
+    const id = window.setInterval(refreshIfVisible, 5000);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [router, autoRefreshPaused]);
 
   async function handleRunTick(): Promise<void> {
     setBusy(true);
@@ -93,6 +104,13 @@ export function QueueControls({ isPaused, pausedAt, tz }: Props): ReactElement {
               </span>
             ) : null}
           </span>
+          <button
+            type="button"
+            onClick={() => setAutoRefreshPaused((v) => !v)}
+            className="rounded border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+          >
+            {autoRefreshPaused ? '▶' : '⏸'}
+          </button>
           <button
             type="button"
             onClick={() => void handleRunTick()}

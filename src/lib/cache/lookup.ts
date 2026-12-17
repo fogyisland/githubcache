@@ -78,6 +78,7 @@ export async function findNotFoundJob(
     where: {
       owner,
       name,
+      kind: 'core',
       status: 'failed',
       lastError: { startsWith: 'not_found:' },
     },
@@ -97,12 +98,16 @@ export const STALE_WARNING = 'data may be delayed';
  * Idempotent: if a pending job already exists for the same owner/name,
  * we don't create a duplicate — claim will pick it up on the next tick.
  */
-async function enqueueRefresh(owner: string, name: string): Promise<{
-  queuedAt: Date;
-  scheduledFor: Date;
-  queueDepth: number;
-  medianFetchMs: number;
-}> {
+async function enqueueRefresh(owner: string, name: string): Promise<
+  | { blocked: true }
+  | {
+      blocked: false;
+      queuedAt: Date;
+      scheduledFor: Date;
+      queueDepth: number;
+      medianFetchMs: number;
+    }
+> {
   const queuedAt = new Date();
   // M31.1 — wrap the findFirst + create in a single transaction with
   // SERIALIZABLE isolation so concurrent identical requests can't both
@@ -127,7 +132,7 @@ async function enqueueRefresh(owner: string, name: string): Promise<{
   const MAX_ATTEMPTS = 3;
   let attempt = 0;
   let enqueueResult: {
-    kind: 'existing' | 'created';
+    kind: 'existing' | 'created' | 'blocked';
     queuedAt: Date;
     scheduledFor: Date;
   };
@@ -136,6 +141,23 @@ async function enqueueRefresh(owner: string, name: string): Promise<{
     try {
       enqueueResult = await prisma.$transaction(
         async (tx) => {
+          // Negative-cache re-check INSIDE the serializable transaction.
+          // lookupRepo checks before calling us, but a 404 can land between
+          // that read and this INSERT; re-checking here guarantees a job is
+          // never created for a repo GitHub already told us does not exist.
+          const negative = await tx.refreshJob.findFirst({
+            where: {
+              owner,
+              name,
+              kind: 'core',
+              status: 'failed',
+              lastError: { startsWith: 'not_found:' },
+            },
+            select: { id: true },
+          });
+          if (negative) {
+            return { kind: 'blocked' as const, queuedAt, scheduledFor: queuedAt };
+          }
           const existing = await tx.refreshJob.findFirst({
             where: { owner, name, status: 'pending' },
             select: { scheduledFor: true, createdAt: true },
@@ -182,6 +204,10 @@ async function enqueueRefresh(owner: string, name: string): Promise<{
     }
   }
 
+  if (enqueueResult.kind === 'blocked') {
+    return { blocked: true };
+  }
+
   // After commit, fetch the depth / median with the post-create row
   // visible. Same shape as before — existing callers don't care whether
   // the row came from an existing match or a fresh insert.
@@ -191,6 +217,7 @@ async function enqueueRefresh(owner: string, name: string): Promise<{
   // estimate, ±1 row is noise.
   const { depth, median } = await getEtaProbes();
   return {
+    blocked: false,
     queuedAt: enqueueResult.queuedAt,
     scheduledFor: enqueueResult.scheduledFor,
     queueDepth: depth,
@@ -293,17 +320,22 @@ export async function lookupRepo(owner: string, name: string): Promise<QueryResu
   // submit for a deleted repo would re-enqueue forever, fetching GitHub
   // again only to hit the same 404. Now: same not_found shape as the
   // in-row path, no scheduler work, no rate-limit burn.
+  const notFoundResult: ResultNotFound = {
+    canonical: original,
+    original,
+    found: false,
+    fetch_status: 'not_found',
+    error: 'Repository not found or private',
+  };
   if (await findNotFoundJob(owner, name)) {
-    return {
-      canonical: original,
-      original,
-      found: false,
-      fetch_status: 'not_found',
-      error: 'Repository not found or private',
-    };
+    return notFoundResult;
   }
   try {
-    const { queuedAt, scheduledFor, queueDepth, medianFetchMs } = await enqueueRefresh(owner, name);
+    const enqueued = await enqueueRefresh(owner, name);
+    if (enqueued.blocked) {
+      return notFoundResult;
+    }
+    const { queuedAt, scheduledFor, queueDepth, medianFetchMs } = enqueued;
     const expectedAt = estimateExpectedAt({
       queueDepth,
       tickMs: env.SCHEDULER_TICK_MS,

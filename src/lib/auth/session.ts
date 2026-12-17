@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import type { User } from '@prisma/client';
 import {
   createSession as dbCreateSession,
@@ -43,10 +44,14 @@ export function getSessionIdFromCookie(req: RequestLike): string | null {
  *
  * Also performs sliding renewal on the server side (handled in findSessionById).
  */
+// Per-request deduplication in RSC renders: SiteHeader, AdminLayout/AccountLayout,
+// and child pages all call validateSession(); React cache() collapses them to 1 DB query.
+const loadSessionCached = cache((id: string) => findSessionById(id));
+
 export async function validateSession(req: RequestLike): Promise<User | null> {
   const id = getSessionIdFromCookie(req);
   if (!id) return null;
-  const session = await findSessionById(id);
+  const session = await loadSessionCached(id);
   return session?.user ?? null;
 }
 

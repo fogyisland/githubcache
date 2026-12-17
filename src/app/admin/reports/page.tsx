@@ -4,9 +4,7 @@ import { cookies } from 'next/headers';
 import { getTranslations } from 'next-intl/server';
 import { validateSession } from '@/lib/auth/session';
 import {
-  totalRequests,
-  cacheHitRate,
-  avgLatency,
+  requestLogSummary,
   activeApiKeyCount,
   requestsOverTime,
   topRepos,
@@ -58,10 +56,8 @@ export default async function AdminReportsPage(): Promise<ReactElement> {
   const to = new Date();
   const from = new Date(to.getTime() - 24 * 60 * 60 * 1000);
 
-  const [total, hitRate, avg, activeKeys, overTime, repos, keys, quota] = await Promise.all([
-    totalRequests(from, to),
-    cacheHitRate(from, to),
-    avgLatency(from, to),
+  const [summary, activeKeys, overTime, repos, keys, quota] = await Promise.all([
+    requestLogSummary(from, to),
     activeApiKeyCount(from, to),
     requestsOverTime(from, to),
     topRepos(from, to, 10),
@@ -80,9 +76,9 @@ export default async function AdminReportsPage(): Promise<ReactElement> {
         description={t('description')}
       />
       <KpiCards
-        totalRequests={total}
-        cacheHitRate={hitRate}
-        avgLatencyMs={avg}
+        totalRequests={summary.total}
+        cacheHitRate={summary.hitRate}
+        avgLatencyMs={summary.avgLatencyMs}
         activeApiKeys={activeKeys}
       />
       <RequestsOverTimeChart data={overTime} tz={userTz} />

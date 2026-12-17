@@ -9,6 +9,7 @@ import { POST as revokePOST } from '@/app/api/admin/api-keys/[id]/revoke/route';
 import { hashPassword } from '@/lib/auth/password';
 import { prisma } from '@/lib/db/client';
 import { requestKey, revokeKey } from '@/lib/api-keys/workflow';
+import { githubExtrasHandlers } from './helpers/github-extras';
 
 const server = setupServer(
   http.get('https://api.github.com/repos/:owner/:name', ({ params }) =>
@@ -18,6 +19,7 @@ const server = setupServer(
       default_branch: 'main',
     }),
   ),
+  ...githubExtrasHandlers(),
 );
 
 const TEST_OWNER_PREFIX = 'flow-test';

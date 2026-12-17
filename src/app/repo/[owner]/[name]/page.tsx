@@ -10,24 +10,39 @@ import {
   formatDate,
   getArchived,
   getBranches,
+  getCloneUrl,
+  getContributors,
   getCreatedAt,
   getDefaultBranch,
   getDescription,
   getDisabled,
+  getFeatures,
+  getFork,
   getForks,
   getHomepage,
   getHtmlUrl,
+  getIsTemplate,
   getLanguage,
+  getLanguages,
   getLatestRelease,
+  getLicenseFullName,
   getLicenseName,
+  getOpenIssues,
+  getOwner,
+  getParent,
   getPrivate,
   getPushedAt,
+  getReadme,
   getRecentReleases,
   getReleaseCount,
   getRepoAgeYears,
+  getSizeKb,
+  getSshUrl,
   getStars,
+  getTags,
   getTopics,
   getUpdatedAt,
+  getVisibility,
   getWatchers,
 } from '@/lib/repo/metadata';
 import { ApiShape } from './_components/api-shape';
@@ -35,6 +50,11 @@ import { FetchHistory } from './_components/fetch-history';
 import { RecentQueries } from './_components/recent-queries';
 import { ReleasesList } from './_components/releases-list';
 import { BranchesList } from './_components/branches-list';
+import { LanguagesCard } from './_components/languages-card';
+import { ContributorsCard } from './_components/contributors-card';
+import { TagsCard } from './_components/tags-card';
+import { ReadmeCard } from './_components/readme-card';
+import { PendingAutoRefresh } from './_components/pending-auto-refresh';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,6 +120,7 @@ async function RepoOkView({
   const tRepo = await getTranslations('repo.repositoryCard');
   const tAct = await getTranslations('repo.activityCard');
   const tStat = await getTranslations('repo.stats');
+  const tFeat = await getTranslations('repo.features');
   const tFoot = await getTranslations('repo.footer');
 
   const meta = result.metadata;
@@ -112,18 +133,47 @@ async function RepoOkView({
   const homepage = getHomepage(meta);
   const topics = getTopics(meta);
   const licenseName = getLicenseName(meta);
+  const licenseFullName = getLicenseFullName(meta);
   const createdAt = getCreatedAt(meta);
   const updatedAt = getUpdatedAt(meta);
   const pushedAt = getPushedAt(meta);
   const archived = getArchived(meta);
   const disabled = getDisabled(meta);
   const isPrivate = getPrivate(meta);
+  const visibility = getVisibility(meta) ?? (isPrivate ? 'private' : 'public');
+  const fork = getFork(meta);
+  const isTemplate = getIsTemplate(meta);
+  const openIssues = getOpenIssues(meta);
+  const sizeKb = getSizeKb(meta);
+  const cloneUrl = getCloneUrl(meta);
+  const sshUrl = getSshUrl(meta);
+  const ownerInfo = getOwner(meta);
+  const parent = getParent(meta);
+  const features = getFeatures(meta);
+  const languages = getLanguages(meta);
+  const contributors = getContributors(meta);
+  const tags = getTags(meta);
+  const readme = getReadme(meta);
   const releaseCount = getReleaseCount(meta);
   const latestRelease = getLatestRelease(meta);
   const recentReleases = getRecentReleases(meta);
   const branches = getBranches(meta);
   const htmlUrl = getHtmlUrl(owner, name);
-  const ownerProfileUrl = `https://github.com/${encodeURIComponent(owner)}`;
+  const ownerProfileUrl = ownerInfo?.html_url ?? `https://github.com/${encodeURIComponent(owner)}`;
+  const enabledFeatures = features
+    ? (
+        [
+          'has_issues',
+          'has_projects',
+          'has_wiki',
+          'has_pages',
+          'has_discussions',
+          'has_downloads',
+          'allow_forking',
+          'web_commit_signoff_required',
+        ] as const
+      ).filter((key) => features[key])
+    : [];
   // Repository age — integer years since createdAt (when known). Lives in
   // a non-component helper so `Date.now()` doesn't trip the
   // react-hooks/purity lint rule.
@@ -180,6 +230,8 @@ async function RepoOkView({
                 {t('hero.chipDisabled')}
               </span>
             )}
+            {fork && <span className="ghc-chip">{t('hero.chipFork')}</span>}
+            {isTemplate && <span className="ghc-chip">{t('hero.chipTemplate')}</span>}
             {topics.map((topic) => (
               <span key={topic} className="ghc-chip">
                 {topic}
@@ -232,13 +284,38 @@ async function RepoOkView({
                         : 'font-medium text-[color:var(--color-accent)]'
                     }
                   >
-                    {tRepo(isPrivate ? 'visibilityPrivate' : 'visibilityPublic')}
+                    {visibility === 'public' || visibility === 'private'
+                      ? tRepo(isPrivate ? 'visibilityPrivate' : 'visibilityPublic')
+                      : visibility}
                   </span>
                 }
               />
+              {openIssues !== null && (
+                <Row label={tRepo('openIssues')} value={formatCount(openIssues)} />
+              )}
+              {sizeKb !== null && (
+                <Row label={tRepo('size')} value={`${formatCount(sizeKb)} KB`} />
+              )}
+              {parent && (
+                <Row
+                  label={tRepo('forkOf')}
+                  value={
+                    <a
+                      href={parent.html_url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="ghc-link font-mono text-xs"
+                    >
+                      {parent.full_name}
+                    </a>
+                  }
+                />
+              )}
               <Row
                 label={tRepo('license')}
-                value={licenseName ?? tRepo('dash')}
+                value={
+                  licenseFullName ?? licenseName ?? tRepo('dash')
+                }
               />
               <Row
                 label={tRepo('language')}
@@ -250,6 +327,24 @@ async function RepoOkView({
                 mono
               />
               <Row label={tRepo('githubUrl')} value={htmlUrl} mono />
+              {cloneUrl && (
+                <Row label={tRepo('cloneUrl')} value={cloneUrl} mono />
+              )}
+              {sshUrl && <Row label={tRepo('sshUrl')} value={sshUrl} mono />}
+              {enabledFeatures.length > 0 && (
+                <div>
+                  <dt className="text-[color:var(--color-ink-muted)]">
+                    {tRepo('features')}
+                  </dt>
+                  <dd className="mt-1 flex flex-wrap gap-1">
+                    {enabledFeatures.map((key) => (
+                      <span key={key} className="ghc-chip text-xs">
+                        {tFeat(key)}
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              )}
               {homepage && (
                 <Row
                   label={tRepo('homepage')}
@@ -353,6 +448,30 @@ async function RepoOkView({
         {await BranchesList({ owner, name, branches })}
       </section>
 
+      {/* Languages breakdown + git tags. */}
+      {(languages.length > 0 || tags.length > 0) && (
+        <section className="mx-auto max-w-4xl px-4 pb-12">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {await LanguagesCard({ languages })}
+            {await TagsCard({ owner, name, tags })}
+          </div>
+        </section>
+      )}
+
+      {/* Top contributors. */}
+      {contributors.length > 0 && (
+        <section className="mx-auto max-w-4xl px-4 pb-12">
+          {await ContributorsCard({ contributors })}
+        </section>
+      )}
+
+      {/* README preview. */}
+      {readme && (
+        <section className="mx-auto max-w-4xl px-4 pb-12">
+          {await ReadmeCard({ owner, name, readme })}
+        </section>
+      )}
+
       {/* Raw API shape — collapsible JSON dump of what /api/v1/repos/... returns. */}
       <section className="mx-auto max-w-4xl px-4 pb-12">
         {await ApiShape({ owner, name, metadata: meta })}
@@ -435,8 +554,9 @@ export default async function RepoDetailPage({ params }: PageProps): Promise<Rea
           role="status"
         >
           Enqueued for refresh at {result.queuedAt}; scheduled for{' '}
-          {result.scheduledFor}. Reload in a moment.
+          {result.scheduledFor}.
         </p>
+        <PendingAutoRefresh expectedAt={result.expectedAt} />
       </main>
     );
   }

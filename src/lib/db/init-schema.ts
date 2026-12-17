@@ -562,9 +562,11 @@ const POST_CREATE_INDEX_STATEMENTS: readonly string[] = [
   `CREATE INDEX \`idx_repositories_fetch_status\` ON \`repositories\` (\`fetch_status\`)`,
   `CREATE INDEX \`idx_repositories_last_fetched_at\` ON \`repositories\` (\`last_fetched_at\`)`,
   `CREATE INDEX \`idx_repositories_created_at\` ON \`repositories\` (\`created_at\`)`,
+  `CREATE INDEX \`idx_repositories_status_last_fetched\` ON \`repositories\` (\`fetch_status\`, \`last_fetched_at\`)`,
   `CREATE INDEX \`idx_request_log_repo_requested\` ON \`request_log\` (\`repo_requested\`, \`created_at\`)`,
   `CREATE INDEX \`idx_refresh_jobs_owner_name_status\` ON \`refresh_jobs\` (\`owner\`, \`name\`, \`status\`)`,
   `CREATE INDEX \`idx_refresh_jobs_status_updated\` ON \`refresh_jobs\` (\`status\`, \`updated_at\`)`,
+  `CREATE INDEX \`idx_refresh_jobs_status_priority_scheduled\` ON \`refresh_jobs\` (\`status\`, \`priority\`, \`scheduled_for\`)`,
 ];
 
 async function applyPostCreateIndexesWith(client: PrismaClient): Promise<number> {

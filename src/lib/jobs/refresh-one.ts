@@ -18,6 +18,7 @@ import {
   AppError,
 } from '@/lib/errors';
 import { logger } from '@/lib/logger';
+import { nextAvailableAt } from '@/lib/github/pool';
 import { recordRequest, classifyError } from '@/lib/db/request-log';
 
 /**
@@ -38,6 +39,19 @@ export type RefreshJobResult =
 // Transient-error reschedule windows. Hard-coded per spec §6.5.
 const TRANSIENT_RESCHEDULE_MS = 30_000; // 30s for GitHubUnavailable / 429
 const FIVE_S_SERVER_ERROR_RESCHEDULE_MS = 5_000; // 5s for 5xx
+
+/**
+ * How long to wait when GitHub is unavailable (all tokens exhausted / none
+ * usable). Instead of a blind fixed retry, wait until the earliest moment a
+ * token becomes usable again (rate-limit reset, +1s buffer). Falls back to the
+ * fixed transient window when no reset time is known (e.g. empty pool, where
+ * the scheduler stays auto-paused until a token is added).
+ */
+function unavailableDelayMs(e: GitHubUnavailable): number {
+  const at = e.retryAt ?? nextAvailableAt();
+  if (at) return Math.max(1_000, at.getTime() - Date.now() + 1_000);
+  return TRANSIENT_RESCHEDULE_MS;
+}
 
 // Failure-escalation audit log action (terminal refresh failure → admin review).
 // Spec §10.4: 'refresh.failed_review' is emitted when a refresh goes terminal
@@ -254,6 +268,13 @@ async function refreshCore(job: RefreshJob): Promise<RefreshJobResult> {
       result.data,
       result.releases ?? [],
       result.branches ?? [],
+      {
+        languages: result.languages,
+        contributors: result.contributors,
+        tags: result.tags,
+        readme: result.readme,
+        readmeMaxChars: env.GITHUB_README_MAX_CHARS,
+      },
     );
     // M31 — storeRepoMetadata handles both create (no row yet) and update
     // (row already exists) internally via findRepoByCanonical → createRepo /
@@ -407,7 +428,7 @@ async function handlePerFacetError(
       data: {
         status: 'pending',
         lockedUntil: null,
-        scheduledFor: new Date(Date.now() + TRANSIENT_RESCHEDULE_MS),
+        scheduledFor: new Date(Date.now() + unavailableDelayMs(e)),
         lastError: e.message,
       },
     });
@@ -425,7 +446,7 @@ async function handlePerFacetError(
   // sweep has no marker to filter on and re-enqueues the same
   // facet forever, burning pool quota against a 404 every 24h.
   if (e instanceof NotFoundError || (e instanceof GitHubError && e.httpStatus === 404)) {
-    const httpStatus = e instanceof GitHubError ? e.httpStatus : 404;
+    const httpStatus = e instanceof AppError ? e.httpStatus : 404;
     const negativeCacheError = `not_found: ${httpStatus} ${e.message}`;
     await prisma.refreshJob.update({
       where: { id: job.id },
@@ -443,20 +464,30 @@ async function handlePerFacetError(
     });
     return { status: 'failed', error: negativeCacheError };
   }
-  // Anything else — log and reschedule with a short backoff. Per-facet
-  // jobs are cheap so we just retry aggressively.
+  // Anything else — bounded retry. Increment attempts and go terminal after
+  // 5 consecutive unexpected failures (never retry forever).
   const message = e instanceof AppError ? e.message : e instanceof Error ? e.message : String(e);
+  const attempts = job.attempts + 1;
+  const terminal = attempts >= 5;
   await prisma.refreshJob.update({
     where: { id: job.id },
     data: {
-      status: 'pending',
+      status: terminal ? 'failed' : 'pending',
       lockedUntil: null,
-      scheduledFor: new Date(Date.now() + TRANSIENT_RESCHEDULE_MS),
+      scheduledFor: new Date(Date.now() + nextDelay(attempts, -1).ms),
       lastError: message,
+      attempts,
     },
   });
+  if (terminal) {
+    logger.warn(
+      { jobId: job.id.toString(), facet, attempts, err: message },
+      `refresh.${facet}: unexpected error escalation, status=failed`,
+    );
+    return { status: 'failed', error: message };
+  }
   logger.warn(
-    { jobId: job.id.toString(), facet, err: message },
+    { jobId: job.id.toString(), facet, attempts, err: message },
     `refresh.${facet}: unexpected error, will retry`,
   );
   return { status: 'pending' };
@@ -490,7 +521,7 @@ async function handleError(
     (e instanceof GitHubError && (e.httpStatus === 404 || e.httpStatus === 410))
   ) {
     const attempts = job.attempts + 1;
-    const httpStatus = e instanceof GitHubError ? e.httpStatus : 404;
+    const httpStatus = e instanceof AppError ? e.httpStatus : 404;
     const message = e.message;
     const negativeCacheError = `not_found: ${httpStatus} ${message}`;
     // scheduledFor pushed +1y as belt-and-suspenders. claimBatch's
@@ -499,17 +530,29 @@ async function handleError(
     // filter is ever loosened.
     const farFuture = new Date(Date.now() + 365 * 24 * 60 * 60_000);
     try {
-      await prisma.$transaction([
-        // 1. Update the refresh_job FIRST so we can null out
-        //    repositoryId before deleting the repositories row.
-        //    RefreshJob.repositoryId is a nullable FK with
-        //    onDelete: Cascade (when the row exists); attempting to
-        //    delete the repository while a refresh_job still points
-        //    at it would violate the FK. Two operations need to happen:
-        //    (a) clear the FK pointer, (b) mark terminal + negative
-        //    cache. Doing them in one update keeps the transaction
-        //    atomic and avoids a second round-trip.
-        prisma.refreshJob.update({
+      await prisma.$transaction(async (tx) => {
+        // The 1.0 schema declares refresh_jobs.repository_id ->
+        // repositories.id as ON DELETE RESTRICT. Clear the pointer on
+        // EVERY refresh_job referencing this repository (this job plus
+        // sibling core/facet jobs), otherwise delete() fails with an FK
+        // violation and this catch block below bounces the job back to
+        // `pending` forever — the "non-existent repo stays in the queue"
+        // loop.
+        const repoRow = await tx.repository.findUnique({
+          where: { owner_name: { owner: job.owner, name: job.name } },
+          select: { id: true },
+        });
+        if (repoRow) {
+          await tx.refreshJob.updateMany({
+            where: { repositoryId: repoRow.id },
+            data: { repositoryId: null },
+          });
+          // DELETE the repositories row (releases / branches cascade).
+          await tx.repository.delete({ where: { id: repoRow.id } });
+        }
+        // Mark this job terminal + negative-cached. Runs last so the
+        // sibling updateMany above cannot overwrite the terminal state.
+        await tx.refreshJob.update({
           where: { id: job.id },
           data: {
             repositoryId: null,
@@ -519,15 +562,27 @@ async function handleError(
             lastError: negativeCacheError,
             attempts,
           },
-        }),
-        // 2. DELETE the repositories row (child tables cascade).
-        //    deleteMany instead of delete so the path is idempotent
-        //    when called against a queue-on-miss job whose repositories
-        //    row never existed in the first place.
-        prisma.repository.deleteMany({
-          where: { owner: job.owner, name: job.name },
-        }),
-      ]);
+        });
+        // Once GitHub says the repo does not exist, take any duplicate
+        // queued jobs for the same owner/name out of the queue too —
+        // they would only re-hit the same 404. They keep the
+        // `not_found:` marker so findNotFoundJob() keeps short-circuiting.
+        await tx.refreshJob.updateMany({
+          where: {
+            owner: job.owner,
+            name: job.name,
+            id: { not: job.id },
+            status: { in: ['pending', 'in_progress'] },
+          },
+          data: {
+            repositoryId: null,
+            status: 'failed',
+            lockedUntil: null,
+            scheduledFor: farFuture,
+            lastError: negativeCacheError,
+          },
+        });
+      });
     } catch (storeErr: unknown) {
       // If the terminal write fails (DB hiccup), fall through to the
       // legacy retry loop so we get another shot — better than losing
@@ -630,13 +685,13 @@ async function handleError(
       data: {
         status: 'pending',
         lockedUntil: null,
-        scheduledFor: new Date(Date.now() + TRANSIENT_RESCHEDULE_MS),
+        scheduledFor: new Date(Date.now() + unavailableDelayMs(e)),
         lastError: e.message,
       },
     });
     logger.info(
-      { jobId: job.id.toString(), owner: job.owner, name: job.name },
-      'refresh: github unavailable, will retry in 30s',
+      { jobId: job.id.toString(), owner: job.owner, name: job.name, waitMs: unavailableDelayMs(e) },
+      'refresh: github unavailable, waiting until a token is available',
     );
     return { status: 'pending' };
   }

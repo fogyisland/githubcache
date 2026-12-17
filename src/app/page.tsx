@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { recentLookups } from '@/lib/db/repositories';
+import { collectV1Status } from '@/lib/api-docs/v1-status';
 import { HeroSection } from './_components/hero-section';
 import { StatsBar } from './_components/stats-bar';
 import { FeaturesSection } from './_components/features-section';
@@ -20,10 +21,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function HomePage() {
   const t = await getTranslations('home');
-  const recent = await recentLookups(8);
-  // SiteFooter is async (uses getTranslations) — await it before embedding
-  // in JSX so non-RSC renderers can resolve it.
-  const footer = await SiteFooter();
+  const [recent, footer, status] = await Promise.all([
+    recentLookups(8),
+    SiteFooter(),
+    collectV1Status().catch(() => null),
+  ]);
   return (
     <main>
       {/* Hero — eyebrow + h1 + tagline + lookup form + quick-try */}
@@ -32,7 +34,7 @@ export default async function HomePage() {
       {/* Stats strip — live counts from /api/v1/status */}
       <section className="ghc-section">
         <div className="mx-auto max-w-6xl px-4">
-          <StatsBar />
+          <StatsBar initialData={status} />
         </div>
       </section>
 

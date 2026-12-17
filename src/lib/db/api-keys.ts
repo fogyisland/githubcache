@@ -1,8 +1,42 @@
 import { prisma } from '@/lib/db/client';
 import type { Prisma, ApiKey, ApiKeyStatus, User } from '@prisma/client';
 
-export const findApiKeyByHash = (keyHash: string): Promise<ApiKey | null> =>
-  prisma.apiKey.findUnique({ where: { keyHash } });
+const API_KEY_CACHE_TTL_MS = 15_000;
+const API_KEY_CACHE_MAX = 2_000;
+
+interface ApiKeyCacheEntry {
+  value: ApiKey | null;
+  expiresAt: number;
+}
+
+const gApiKey = globalThis as { __ghcApiKeyHashCache?: Map<string, ApiKeyCacheEntry> };
+
+function getApiKeyCache(): Map<string, ApiKeyCacheEntry> {
+  if (!gApiKey.__ghcApiKeyHashCache) {
+    gApiKey.__ghcApiKeyHashCache = new Map();
+  }
+  return gApiKey.__ghcApiKeyHashCache;
+}
+
+export function clearApiKeyCache(): void {
+  gApiKey.__ghcApiKeyHashCache?.clear();
+}
+
+export const findApiKeyByHash = async (keyHash: string): Promise<ApiKey | null> => {
+  const cache = getApiKeyCache();
+  const cached = cache.get(keyHash);
+  const now = Date.now();
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+  const row = await prisma.apiKey.findUnique({ where: { keyHash } });
+  if (cache.size >= API_KEY_CACHE_MAX) {
+    const firstKey = cache.keys().next().value;
+    if (firstKey !== undefined) cache.delete(firstKey);
+  }
+  cache.set(keyHash, { value: row, expiresAt: now + API_KEY_CACHE_TTL_MS });
+  return row;
+};
 
 export const findApiKeyById = (id: bigint): Promise<ApiKey | null> =>
   prisma.apiKey.findUnique({ where: { id } });
@@ -10,19 +44,27 @@ export const findApiKeyById = (id: bigint): Promise<ApiKey | null> =>
 export const createApiKeyRow = (data: Prisma.ApiKeyUncheckedCreateInput): Promise<ApiKey> =>
   prisma.apiKey.create({ data });
 
-export const updateApiKeyById = (
+export const updateApiKeyById = async (
   id: bigint,
   data: Prisma.ApiKeyUpdateInput,
-): Promise<ApiKey> => prisma.apiKey.update({ where: { id }, data });
+): Promise<ApiKey> => {
+  const updated = await prisma.apiKey.update({ where: { id }, data });
+  clearApiKeyCache();
+  return updated;
+};
 
 /**
  * Use the unchecked variant when you need to set FK columns directly
  * (e.g. approvedBy). The checked variant uses relation objects.
  */
-export const updateApiKeyByIdUnchecked = (
+export const updateApiKeyByIdUnchecked = async (
   id: bigint,
   data: Prisma.ApiKeyUncheckedUpdateInput,
-): Promise<ApiKey> => prisma.apiKey.update({ where: { id }, data });
+): Promise<ApiKey> => {
+  const updated = await prisma.apiKey.update({ where: { id }, data });
+  clearApiKeyCache();
+  return updated;
+};
 
 export const listApiKeysForUser = (userId: bigint): Promise<ApiKey[]> =>
   prisma.apiKey.findMany({ where: { userId } });

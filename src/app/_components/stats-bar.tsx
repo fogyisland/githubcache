@@ -15,12 +15,13 @@ interface Stat {
   hint: string;
 }
 
-function useCountUp(target: number, ms = 900): number {
-  const [v, setV] = useState(0);
+function useCountUp(target: number, animateOnMount: boolean, ms = 900): number {
+  const [v, setV] = useState(() => (animateOnMount ? 0 : target));
   useEffect(() => {
+    if (!animateOnMount && v === target) return;
     let raf = 0;
     const start = performance.now();
-    const from = 0;
+    const from = v;
     const tick = (now: number): void => {
       const t = Math.min(1, (now - start) / ms);
       const eased = 1 - Math.pow(1 - t, 3);
@@ -29,12 +30,13 @@ function useCountUp(target: number, ms = 900): number {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [target, ms]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, ms, animateOnMount]);
   return v;
 }
 
-function StatCell({ stat }: { stat: Stat }): JSX.Element {
-  const v = useCountUp(stat.value);
+function StatCell({ stat, animateOnMount }: { stat: Stat; animateOnMount: boolean }): JSX.Element {
+  const v = useCountUp(stat.value, animateOnMount);
   return (
     <div className="ghc-stat-cell">
       <div className="ghc-stat-number" data-testid="ghc-stat-value">
@@ -46,17 +48,22 @@ function StatCell({ stat }: { stat: Stat }): JSX.Element {
   );
 }
 
+interface StatsBarProps {
+  initialData?: StatusBody | null;
+}
+
 /**
- * 4-stat strip shown beneath the hero. Client component: fetches
- * /api/v1/status on mount, animates each number from 0 with a CSS
- * cubic-ease via requestAnimationFrame. Renders 0s immediately so the
- * layout doesn't shift while the fetch is in flight.
+ * 4-stat strip shown beneath the hero. Client component: renders
+ * SSR-provided `initialData` immediately when available (eliminating a
+ * redundant /api/v1/status round-trip on homepage load), and falls back
+ * to fetching /api/v1/status on mount when mounted without `initialData`.
  */
-export function StatsBar(): JSX.Element {
+export function StatsBar({ initialData }: StatsBarProps = {}): JSX.Element {
   const t = useTranslations('home.stats');
-  const [stats, setStats] = useState<StatusBody | null>(null);
+  const [stats, setStats] = useState<StatusBody | null>(initialData ?? null);
 
   useEffect(() => {
+    if (initialData !== undefined) return;
     let cancelled = false;
     void fetch('/api/v1/status', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -69,7 +76,7 @@ export function StatsBar(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialData]);
 
   const cells: Stat[] = stats ? [
     { label: t('cachedRepositories'), value: stats.repositories.total, hint: t('cachedRepositoriesHint') },
@@ -86,7 +93,7 @@ export function StatsBar(): JSX.Element {
   return (
     <section className="ghc-stats-bar" data-testid="ghc-stats-bar">
       {cells.map((s) => (
-        <StatCell key={s.label} stat={s} />
+        <StatCell key={s.label} stat={s} animateOnMount={initialData === undefined} />
       ))}
     </section>
   );

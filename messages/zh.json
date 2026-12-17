@@ -510,6 +510,23 @@
         "releasesEmpty": "暂未缓存版本——重新拉取以填充。",
         "branchesHeading": "分支",
         "branchesEmpty": "暂未缓存分支——重新拉取以填充。",
+        "visibility": "可见性",
+        "fork": "派生仓库",
+        "template": "模板仓库",
+        "openIssues": "开放 Issue 数",
+        "size": "大小 (KB)",
+        "languagesCount": "语言数",
+        "contributorsCount": "贡献者数",
+        "tagsCount": "标签数",
+        "readme": "README",
+        "cloneUrl": "Clone URL",
+        "sshUrl": "SSH URL",
+        "extrasHeading": "扩展元数据",
+        "extrasLanguages": "语言占比",
+        "extrasContributors": "贡献者",
+        "extrasTags": "标签",
+        "extrasReadme": "README",
+        "extrasTruncated": "已截断",
         "flagPrerelease": "预发布",
         "flagDraft": "草稿",
         "flagProtected": "受保护",
@@ -913,6 +930,13 @@
         "oldestDays": "{d} 天"
       },
       "sections": {
+        "bulkCancelNotFound": "取消访问不存在仓库",
+        "bulkCancelNotFoundConfirm": "取消所有在 GitHub 上找不到仓库的待处理任务？",
+        "bulkCancelNotFoundDone": "已取消 {count} 个任务",
+        "bulkRetryAll": "重试所有任务（顺序）",
+        "bulkRetryAllConfirm": "按顺序逐个重试所有进行中任务？",
+        "bulkRetryAllDone": "已重试 {count} 个任务，跳过 {skipped} 个",
+        "bulkWorking": "处理中…",
         "pendingHeading": "待处理任务",
         "inProgressHeading": "进行中任务",
         "doneHeading": "已完成（近 24 小时）",
@@ -2052,12 +2076,19 @@
       "title": "{owner}/{name} · GitHub 元数据缓存",
       "description": "GitHub 仓库 {owner}/{name} 的缓存元数据。"
     },
+    "pending": {
+      "stillQueued": "仍在排队中 — 请稍后手动刷新页面。",
+      "checkingEta": "正在自动检查结果（预计约 {seconds} 秒）…",
+      "checking": "正在自动检查结果…"
+    },
     "hero": {
       "masthead": "仓库 · 缓存元数据",
       "backToAll": "← 全部仓库",
       "viewOnGithub": "在 GitHub 上查看",
       "chipArchived": "已归档",
-      "chipDisabled": "已禁用"
+      "chipDisabled": "已禁用",
+      "chipFork": "派生仓库",
+      "chipTemplate": "模板仓库"
     },
     "stats": {
       "stars": "Stars",
@@ -2080,7 +2111,40 @@
       "license": "许可证",
       "language": "主语言",
       "topics": "主题",
+      "openIssues": "开放 Issue 数",
+      "size": "体积",
+      "forkOf": "派生自",
+      "cloneUrl": "Clone URL",
+      "sshUrl": "SSH URL",
+      "features": "功能开关",
       "dash": "–"
+    },
+    "features": {
+      "has_issues": "Issues",
+      "has_projects": "项目",
+      "has_wiki": "Wiki",
+      "has_pages": "Pages",
+      "has_discussions": "讨论",
+      "has_downloads": "下载",
+      "allow_forking": "允许派生",
+      "web_commit_signoff_required": "提交签名"
+    },
+    "languages": {
+      "heading": "语言占比"
+    },
+    "contributors": {
+      "heading": "贡献者",
+      "contributions": "{count, plural, =0 {暂无贡献} other {# 次提交}}"
+    },
+    "tags": {
+      "heading": "标签",
+      "noSha": "—"
+    },
+    "readme": {
+      "heading": "README",
+      "viewOnGithub": "在 GitHub 上查看",
+      "empty": "README 内容为空。",
+      "truncated": "README 已按配置的长度上限截断。"
     },
     "activityCard": {
       "heading": "活动",
@@ -2105,6 +2169,10 @@
         "date": "发布时间",
         "assets": "资源数"
       },
+      "by": "由 {author} 发布",
+      "notes": "发布说明",
+      "assetsHeading": "附件",
+      "downloads": "{count, plural, =0 {0 次下载} other {# 次下载}}",
       "noName": "（无版本名称）"
     },
     "branches": {
@@ -2736,6 +2804,17 @@
       "yourKeys": "我的 API key",
       "yourKeysBody": "/account/keys 列表 — 撤销、查看状态、复制当前 key。",
       "specBody": "机器可读 JSON 规格，供客户端代码生成。"
+    }
+  },
+  "errors": {
+    "boundary": {
+      "eyebrow": "意外错误",
+      "title": "页面加载出现问题",
+      "description": "渲染此页面时发生未知错误，请重试或返回首页。",
+      "digest": "错误追踪码：{digest}",
+      "retry": "重试",
+      "backHome": "返回首页",
+      "backAdmin": "返回控制台"
     }
   }
 }

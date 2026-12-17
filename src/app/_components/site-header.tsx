@@ -114,6 +114,12 @@ export async function SiteHeader() {
           accountLabel={isLoggedIn ? t('account') : t('login')}
           accountHref={isLoggedIn ? '/account' : '/login'}
           loggedInLabel={t('login')}
+          utilities={
+            <>
+              <TimezoneSwitcher current={currentTimezone} />
+              <LangSwitcher current={currentLang} locales={LOCALES} />
+            </>
+          }
         />
       </div>
     </header>

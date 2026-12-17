@@ -6,7 +6,6 @@ import { checkApiKeyHourlyLimit } from '@/lib/rate-limit/bucket';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
 import { touchApiKeyLastUsedAt } from '@/lib/api-keys/last-used-throttle';
 import { recordRequest, classifyError } from '@/lib/db/request-log';
-import { prisma } from '@/lib/db/client';
 import { env } from '@/lib/config/env';
 import { apiError } from '@/lib/api/errors';
 import { clientIpFromHeaders } from '@/lib/http/client-ip';

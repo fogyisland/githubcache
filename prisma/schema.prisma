@@ -62,6 +62,7 @@ model Repository {
   @@index([fetchStatus])
   @@index([lastFetchedAt])
   @@index([createdAt])
+  @@index([fetchStatus, lastFetchedAt], name: "idx_repositories_status_last_fetched")
   @@map("repositories")
 }
 
@@ -298,6 +299,7 @@ model RefreshJob {
   // scheduler + /admin/refresh-jobs filter by status+updatedAt.
   @@index([owner, name, status], name: "idx_refresh_jobs_owner_name_status")
   @@index([status, updatedAt], name: "idx_refresh_jobs_status_updated")
+  @@index([status, priority, scheduledFor], name: "idx_refresh_jobs_status_priority_scheduled")
   @@map("refresh_jobs")
 }
 

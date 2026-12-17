@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseNodes } from '@/lib/cache/parser';
+import { repoMetadataSchema } from './v1-repos';
 
 /**
  * Schema for POST /api/query batch endpoint.
@@ -16,26 +17,9 @@ import { parseNodes } from '@/lib/cache/parser';
  * with no reshaping, so the docs schema must match exactly.
  */
 
-// RepoCoreData mirror from src/lib/github/fields.ts — no `owner` field
-// (owner lives only in `canonical`/`original`, never in the cached metadata).
-const repoCoreDataSchema = z.object({
-  name: z.string(),
-  description: z.string().nullable(),
-  private: z.boolean().describe('True if the repo is private on GitHub.'),
-  defaultBranch: z.string().describe("GitHub's default_branch for this repo."),
-  stars: z.number().int(),
-  forks: z.number().int(),
-  watchers: z.number().int().describe('GitHub subscribers_count.'),
-  createdAt: z.string().describe('ISO 8601 timestamp from GitHub.'),
-  updatedAt: z.string().describe('ISO 8601 timestamp from GitHub.'),
-  pushedAt: z.string().nullable().describe('ISO 8601 timestamp; null if the repo has no pushes.'),
-  language: z.string().nullable(),
-  license: z.string().nullable().describe('SPDX license id, e.g. "MIT".'),
-  topics: z.array(z.string()),
-  homepage: z.string().nullable(),
-  archived: z.boolean(),
-  disabled: z.boolean(),
-}).describe('Cached repository metadata, mirroring RepoCoreData from src/lib/github/fields.ts.');
+// RepoCoreData mirror — shared with /api/v1/repos/{owner}/{name} so both
+// surfaces document the exact same enriched metadata projection.
+const repoCoreDataSchema = repoMetadataSchema;
 
 export const queryResultOkSchema = z.object({
   canonical: z.string().describe('Canonical "owner/name" lookup key.'),

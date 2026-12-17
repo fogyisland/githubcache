@@ -243,6 +243,42 @@ async function autoDisableToken(
   }
 }
 
+/**
+ * A token that GitHub rejected with 401 (expired / revoked / bad credentials)
+ * can never succeed again. Drop it from the pool immediately and disable the
+ * DB row so it is not reloaded by the pool watcher. Retrying with it would
+ * only burn attempts.
+ */
+export async function markTokenInvalid(tokenId: bigint, reason: string): Promise<void> {
+  const entry = pool.get(tokenId);
+  const label = entry?.label ?? '';
+  pool.delete(tokenId);
+  consecutive429ByToken.delete(tokenId);
+  logger.warn(
+    { tokenId: tokenId.toString(), label, reason },
+    'github token invalid (401); removed from pool and disabled',
+  );
+  try {
+    await disableTokenById(tokenId, 'invalid-credentials');
+  } catch (e) {
+    logger.error(
+      { err: e, tokenId: tokenId.toString() },
+      'disable invalid token failed; token dropped from pool anyway',
+    );
+  }
+}
+
+/**
+ * Earliest moment a call to GitHub can succeed again, or null when a token
+ * is usable right now OR the pool has no tokens at all (nothing to wait for
+ * except an operator adding one).
+ */
+export function nextAvailableAt(): Date | null {
+  const s = poolStatus();
+  if (s.active > 0) return null;
+  return s.earliestReset;
+}
+
 export async function persistQuota(): Promise<void> {
   const dirty: PoolEntry[] = [];
   for (const entry of pool.values()) {
@@ -366,6 +402,13 @@ export function poolHasId(id: bigint): boolean {
  * must re-add via the admin UI). Non-active rows are removed from the
  * pool if present.
  */
+function wakeSchedulerIfNeeded(): void {
+  if (pool.size === 0 || process.env['NODE_ENV'] === 'test') return;
+  void import('@/lib/scheduler/tick')
+    .then((m) => m.notifyTokensAvailable())
+    .catch(() => undefined);
+}
+
 export function addTokenToPool(row: GithubToken): void {
   if (row.token === null) return;
   if (row.status !== 'active') {
@@ -384,6 +427,7 @@ export function addTokenToPool(row: GithubToken): void {
     dirty: false,
   });
   logger.info({ id: row.id.toString(), label: row.label }, 'token added to pool');
+  wakeSchedulerIfNeeded();
 }
 
 /**
@@ -497,4 +541,5 @@ export async function reloadPool(): Promise<void> {
     consecutive429ByToken.delete(id);
     logger.info({ tokenId: id.toString() }, 'token dropped via reload');
   }
+  wakeSchedulerIfNeeded();
 }

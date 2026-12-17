@@ -5,6 +5,8 @@ import { Octokit } from '@octokit/rest';
 import { POST } from '@/app/api/query/route';
 import { prisma } from '@/lib/db/client';
 import { generateApiKey } from '@/lib/api-keys/generate';
+import { clearApiKeyCache } from '@/lib/db/api-keys';
+import { githubExtrasHandlers } from './helpers/github-extras';
 
 // Mock the token pool — these tests don't care about token rotation.
 // Provide a single always-available token so fetchRepoCore proceeds.
@@ -14,6 +16,8 @@ vi.mock('@/lib/github/pool', () => {
     initPool: vi.fn(() => Promise.resolve()),
     pickToken: vi.fn(() => entry),
     recordUsage: vi.fn(() => Promise.resolve()),
+    markTokenInvalid: vi.fn(() => Promise.resolve()),
+    nextAvailableAt: vi.fn(() => null),
     getBackoff: vi.fn(() => 10),
     shutdownPool: vi.fn(() => Promise.resolve()),
     poolSize: vi.fn(() => 1),
@@ -28,6 +32,7 @@ const server = setupServer(
       default_branch: 'main',
     }),
   ),
+  ...githubExtrasHandlers(),
 );
 
 const TEST_OWNERS = ['cache-owner', 'miss-owner', 'dedupe', 'auth-test-owner'];
@@ -217,11 +222,15 @@ describe('POST /api/query', () => {
   it('rejects revoked key with 403', async () => {
     // Temporarily revoke, then restore
     await prisma.apiKey.update({ where: { id: authKeyId }, data: { status: 'revoked' } });
+    // Raw DB writes bypass the 15s findApiKeyByHash cache — clear it so the
+    // route sees the revoked row.
+    clearApiKeyCache();
     try {
       const res = await postQuery(['cache-owner/r']);
       expect(res.status).toBe(403);
     } finally {
       await prisma.apiKey.update({ where: { id: authKeyId }, data: { status: 'active' } });
+      clearApiKeyCache();
     }
   });
 });

@@ -139,7 +139,6 @@ interface BufferedRow {
   errorKind: string | null;
 }
 
-let buffer: BufferedRow[] = [];
 // Pinned to globalThis (same pattern as __ghcPool, M32.7) so Next.js dev
 // HMR / webpack split-chunks isolation doesn't fork the buffer across
 // module instances.

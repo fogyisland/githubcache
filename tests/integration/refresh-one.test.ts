@@ -5,6 +5,7 @@ import { Octokit } from '@octokit/rest';
 import type { RefreshJob, Repository } from '@prisma/client';
 import { prisma } from '@/lib/db/client';
 import { refreshOne } from '@/lib/jobs/refresh-one';
+import { githubExtrasHandlers } from './helpers/github-extras';
 
 // Hoist the pickToken queue so the vi.mock factory and test bodies share it.
 const pickQueue = vi.hoisted(() => {
@@ -27,6 +28,8 @@ vi.mock('@/lib/github/pool', () => ({
     return pickQueue.queue.shift() ?? null;
   }),
   recordUsage: vi.fn(() => Promise.resolve()),
+  markTokenInvalid: vi.fn(() => Promise.resolve()),
+  nextAvailableAt: vi.fn(() => null),
   getBackoff: vi.fn(() => 10),
   shutdownPool: vi.fn(() => Promise.resolve()),
   poolSize: vi.fn(() => pickQueue.queue.length + 1),
@@ -51,6 +54,7 @@ describe('refreshOne', () => {
   beforeEach(async () => {
     pickQueue.reset();
     server.resetHandlers();
+    server.use(...githubExtrasHandlers());
     // M31 — RefreshJob no longer has a `repository` relation; owner/name
     // live on the row directly.
     await prisma.refreshJob.deleteMany({ where: { owner: TEST_OWNER } });

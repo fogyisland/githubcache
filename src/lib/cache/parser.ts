@@ -1,4 +1,4 @@
-const URL_RE = /^https?:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/;
+import { parseGitHubUrl } from '@/lib/ingestion/providers/extract';
 
 const MAX_NODES = 50;
 
@@ -40,21 +40,23 @@ export function parseNodes(input: unknown): ParseNodesResult {
 
 function parseStringNode(s: string): ParsedNode | null {
   if (s.length === 0) return null;
-  if (s.includes('://')) {
-    const m = URL_RE.exec(s);
-    if (!m) return null;
-    return { owner: m[1]!, name: m[2]!, original: s };
-  }
-  const [owner, name] = s.split('/');
-  if (!owner || !name) return null;
-  return { owner, name, original: s };
+  const extracted = parseGitHubUrl(s);
+  if (!extracted) return null;
+  return { owner: extracted.owner, name: extracted.name, original: s };
 }
 
 function parseObjectNode(o: object): ParsedNode | null {
   const obj = o as { owner?: unknown; repo?: unknown; name?: unknown };
-  const owner = typeof obj.owner === 'string' ? obj.owner : null;
+  const owner = typeof obj.owner === 'string' ? obj.owner.trim() : null;
   if (!owner) return null;
-  const nameRaw = typeof obj.repo === 'string' ? obj.repo : typeof obj.name === 'string' ? obj.name : null;
+  const nameRaw =
+    typeof obj.repo === 'string'
+      ? obj.repo.trim()
+      : typeof obj.name === 'string'
+        ? obj.name.trim()
+        : null;
   if (!nameRaw) return null;
-  return { owner, name: nameRaw, original: `${owner}/${nameRaw}` };
+  const normalizedName = nameRaw.replace(/\.git$/i, '');
+  if (!normalizedName) return null;
+  return { owner, name: normalizedName, original: `${owner}/${normalizedName}` };
 }

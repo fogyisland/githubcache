@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import { formatDateTime } from '@/lib/format/datetime';
 import type { TimezoneId } from '@/lib/timezone/registry';
 import { QueueJobActions } from './queue-job-actions';
+import { QueueBulkButton } from './queue-bulk-button';
 
 export interface QueueJobRow {
   id: string;
@@ -113,11 +114,16 @@ async function QueueSection({
 
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-      <h2 className="mb-3 text-lg font-semibold">
-        {title}{' '}
-        <span className="text-sm font-normal text-gray-500">
-          ({total.toLocaleString()})
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+        <span>
+          {title}{' '}
+          <span className="text-sm font-normal text-gray-500">
+            ({total.toLocaleString()})
+          </span>
         </span>
+        {status === 'in_progress' && total > 0 ? (
+          <QueueBulkButton action="retry-in-progress" />
+        ) : null}
       </h2>
       {rows.length === 0 ? (
         <p className="text-sm text-gray-500">{t('empty')}</p>

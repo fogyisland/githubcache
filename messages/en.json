@@ -510,6 +510,23 @@
         "releasesEmpty": "No releases cached — re-fetch to populate.",
         "branchesHeading": "Branches",
         "branchesEmpty": "No branches cached — re-fetch to populate.",
+        "visibility": "Visibility",
+        "fork": "Fork",
+        "template": "Template",
+        "openIssues": "Open issues",
+        "size": "Size (KB)",
+        "languagesCount": "Languages",
+        "contributorsCount": "Contributors",
+        "tagsCount": "Tags",
+        "readme": "README",
+        "cloneUrl": "Clone URL",
+        "sshUrl": "SSH URL",
+        "extrasHeading": "Enriched metadata",
+        "extrasLanguages": "Languages",
+        "extrasContributors": "Contributors",
+        "extrasTags": "Tags",
+        "extrasReadme": "README",
+        "extrasTruncated": "truncated",
         "flagPrerelease": "pre-release",
         "flagDraft": "draft",
         "flagProtected": "protected",
@@ -913,6 +930,13 @@
         "oldestDays": "{d}d"
       },
       "sections": {
+        "bulkCancelNotFound": "Cancel jobs for non-existent repos",
+        "bulkCancelNotFoundConfirm": "Cancel all pending jobs whose repository was not found on GitHub?",
+        "bulkCancelNotFoundDone": "Cancelled {count} job(s)",
+        "bulkRetryAll": "Retry all (sequential)",
+        "bulkRetryAllConfirm": "Retry all in-progress jobs one by one?",
+        "bulkRetryAllDone": "Retried {count} job(s), skipped {skipped}",
+        "bulkWorking": "Working…",
         "pendingHeading": "Pending jobs",
         "inProgressHeading": "In-progress jobs",
         "doneHeading": "Done (last 24h)",
@@ -2052,12 +2076,19 @@
       "title": "{owner}/{name} · GitHub Metadata Cache",
       "description": "Cached metadata for the GitHub repository {owner}/{name}."
     },
+    "pending": {
+      "stillQueued": "Still queued — refresh the page manually in a moment.",
+      "checkingEta": "Auto-checking for results (~{seconds}s estimated)…",
+      "checking": "Auto-checking for results…"
+    },
     "hero": {
       "masthead": "repository · cached metadata",
       "backToAll": "← All repositories",
       "viewOnGithub": "View on GitHub",
       "chipArchived": "Archived",
-      "chipDisabled": "Disabled"
+      "chipDisabled": "Disabled",
+      "chipFork": "Fork",
+      "chipTemplate": "Template"
     },
     "stats": {
       "stars": "Stars",
@@ -2080,7 +2111,40 @@
       "license": "License",
       "language": "Language",
       "topics": "Topics",
+      "openIssues": "Open issues",
+      "size": "Size",
+      "forkOf": "Fork of",
+      "cloneUrl": "Clone URL",
+      "sshUrl": "SSH URL",
+      "features": "Features",
       "dash": "–"
+    },
+    "features": {
+      "has_issues": "Issues",
+      "has_projects": "Projects",
+      "has_wiki": "Wiki",
+      "has_pages": "Pages",
+      "has_discussions": "Discussions",
+      "has_downloads": "Downloads",
+      "allow_forking": "Forking",
+      "web_commit_signoff_required": "Sign-off"
+    },
+    "languages": {
+      "heading": "Languages"
+    },
+    "contributors": {
+      "heading": "Contributors",
+      "contributions": "{count, plural, =0 {No contributions} one {# contribution} other {# contributions}}"
+    },
+    "tags": {
+      "heading": "Tags",
+      "noSha": "—"
+    },
+    "readme": {
+      "heading": "README",
+      "viewOnGithub": "View on GitHub",
+      "empty": "README is empty.",
+      "truncated": "README truncated to the configured size limit."
     },
     "activityCard": {
       "heading": "Activity",
@@ -2105,6 +2169,10 @@
         "date": "Published",
         "assets": "Assets"
       },
+      "by": "by {author}",
+      "notes": "Release notes",
+      "assetsHeading": "Assets",
+      "downloads": "{count, plural, =0 {0 downloads} one {# download} other {# downloads}}",
       "noName": "(no release name)"
     },
     "branches": {
@@ -2736,6 +2804,17 @@
       "yourKeys": "Your API keys",
       "yourKeysBody": "The /account/keys list — revoke, inspect status, or copy the active key.",
       "specBody": "Machine-readable JSON spec for client codegen."
+    }
+  },
+  "errors": {
+    "boundary": {
+      "eyebrow": "Unexpected error",
+      "title": "Something went wrong",
+      "description": "An unexpected error occurred while rendering this page.",
+      "digest": "Reference ID: {digest}",
+      "retry": "Try again",
+      "backHome": "Back to home",
+      "backAdmin": "Back to dashboard"
     }
   }
 }

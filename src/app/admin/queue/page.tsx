@@ -7,6 +7,7 @@ import { getOldestPending, listJobsByStatus, listJobsInRange, getQueueCounts } f
 import { AdminPageHeader } from '@/app/admin/_components/admin-page-header';
 import { AdminJobCardGrid } from '@/app/admin/_components/admin-job-card-grid';
 import { QueueControls } from './_components/queue-controls';
+import { QueueBulkButton } from './_components/queue-bulk-button';
 import { QueueKpis } from './_components/queue-kpis';
 import { QueueSections, type QueueJobRow } from './_components/queue-sections';
 import { resolveRequestTimezone } from '@/lib/timezone/resolve';
@@ -69,9 +70,12 @@ export default async function AdminQueuePage(_props: object = {}): Promise<React
         oldestPendingAt={oldest?.toISOString() ?? null}
       />
       <section>
-        <h2 className="ghc-admin-section-title">
-          {t('sections.pendingHeading')}{' '}
-          <span className="ghc-admin-section-count">({counts.pending.toLocaleString()})</span>
+        <h2 className="ghc-admin-section-title flex items-center gap-2">
+          <span>
+            {t('sections.pendingHeading')}{' '}
+            <span className="ghc-admin-section-count">({counts.pending.toLocaleString()})</span>
+          </span>
+          <QueueBulkButton action="cancel-not-found" />
         </h2>
         <AdminJobCardGrid
           pending={pending.map(serializePendingJob)}

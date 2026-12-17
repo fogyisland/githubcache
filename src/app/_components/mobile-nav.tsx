@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 interface NavLink {
@@ -19,6 +19,7 @@ interface Props {
   // branching. MobileNav doesn't need it today; the prop is reserved
   // for a future "you are signed in as X" drawer line.
   loggedInLabel: string;
+  utilities?: ReactNode;
 }
 
 /**
@@ -36,13 +37,28 @@ export function MobileNav({
   // prefix opts out of the unused-vars lint until a future drawer line
   // surfaces it.
   loggedInLabel: _loggedInLabel,
+  utilities,
 }: Props): JSX.Element {
   const t = useTranslations('nav');
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        toggleRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   return (
     <>
       <button
+        ref={toggleRef}
         type="button"
         className="ghc-hamburger"
         aria-label={t('mobileMenuAria')}
@@ -84,6 +100,12 @@ export function MobileNav({
           role="dialog"
           aria-modal="true"
           aria-label={t('mobileMenuAria')}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setOpen(false);
+              toggleRef.current?.focus();
+            }
+          }}
         >
           <nav className="ghc-mobile-nav-links">
             {links.map((l) => (
@@ -104,6 +126,11 @@ export function MobileNav({
             >
               {accountLabel}
             </Link>
+            {utilities ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[color:var(--color-rule)] pt-3">
+                {utilities}
+              </div>
+            ) : null}
           </nav>
         </div>
       ) : null}

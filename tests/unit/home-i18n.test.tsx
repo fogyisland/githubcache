@@ -141,6 +141,10 @@ vi.mock('@/lib/db/repositories', () => ({
   recentLookups: async () => [],
 }));
 
+vi.mock('@/lib/api-docs/v1-status', () => ({
+  collectV1Status: async () => null,
+}));
+
 // Stub react-dom hooks used by client components
 vi.mock('react-dom', async () => {
   const actual = await vi.importActual<typeof import('react-dom')>('react-dom');

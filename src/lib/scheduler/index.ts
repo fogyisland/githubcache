@@ -187,6 +187,7 @@ export function startScheduler(): SchedulerHandle {
       clearInterval(weeklyReportInterval);
       clearInterval(pruneEventsInterval);
       clearInterval(pruneRequestLogInterval);
+      clearInterval(pruneRefreshJobsInterval);
       activeHandle = null;
       logger.info('scheduler stopped');
     },

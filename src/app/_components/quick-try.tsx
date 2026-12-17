@@ -31,8 +31,14 @@ export function QuickTry(): JSX.Element {
       );
       if (state.status === 'ok' && state.result?.canonical) {
         const [owner, name] = state.result.canonical.split('/');
-        if (owner && name) router.push(`/repo/${owner}/${name}`);
+        if (owner && name) {
+          router.push(`/repo/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`);
+          return;
+        }
       }
+      // Also navigate on pending/non-ok so the user lands on the repo
+      // detail page (which auto-polls pending jobs) instead of silent no-op.
+      router.push(`/repo/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`);
     });
   }
 

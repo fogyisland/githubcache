@@ -58,23 +58,46 @@ export async function getRepoMetadataFromTables(
   // — because the legacy code path returned the parsed JSON directly
   // to clients, so callers expect `body.repository.stars`. M27 is
   // not the place to rename the public surface.
+  //
+  // Newer metadata fields (owner / visibility / features / languages /
+  // contributors / tags / readme / …) are not mirrored into typed columns
+  // (1.0 schema freeze), so read them back from the persisted metadata JSON
+  // stored on the same row. Missing keys (legacy rows) simply stay absent.
+  const persisted =
+    row.metadata !== null && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+      ? (row.metadata as Record<string, unknown>)
+      : {};
   const md = {
     name: row.name,
     full_name: `${row.owner}/${row.name}`,
+    fullName: persisted.fullName ?? `${row.owner}/${row.name}`,
+    htmlUrl: persisted.htmlUrl ?? `https://github.com/${row.owner}/${row.name}`,
+    cloneUrl: persisted.cloneUrl,
+    sshUrl: persisted.sshUrl,
     private: row.private,
+    visibility: persisted.visibility ?? (row.private ? 'private' : 'public'),
     description: row.description,
-    fork: false,
+    fork: persisted.fork ?? false,
+    isTemplate: persisted.isTemplate ?? false,
     stars: row.stars,
     forks: row.forks,
     watchers: row.watchers,
     subscribers_count: 0,
+    openIssues: persisted.openIssues,
+    networkCount: persisted.networkCount,
+    sizeKb: persisted.sizeKb,
     defaultBranch: row.defaultBranch,
     language: row.language,
     license: row.license,
+    licenseName: persisted.licenseName,
     topics: row.topics as unknown,
     homepage: row.homepage,
     archived: row.archived,
     disabled: row.disabled,
+    ownerInfo: persisted.ownerInfo ?? persisted.owner,
+    parent: persisted.parent,
+    source: persisted.source,
+    features: persisted.features,
     // Strip milliseconds to match the legacy metadata JSON shape
     // (which stored dates like '2020-01-01T00:00:00Z', no ms). toISOString()
     // always emits ms, so we replace `.sssZ` with just `Z`.
@@ -104,6 +127,10 @@ export async function getRepoMetadataFromTables(
     // M27.4 — branches will be joined from repo_branches here.
     // Until then, fall back to the legacy JSON if present.
     branches: ((row.metadata as { branches?: unknown } | null)?.branches ?? []) as unknown,
+    languages: persisted.languages ?? [],
+    contributors: persisted.contributors ?? [],
+    tags: persisted.tags ?? [],
+    readme: persisted.readme ?? null,
     node: (row.node as unknown) ?? null,
   };
 

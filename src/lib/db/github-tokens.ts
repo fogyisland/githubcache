@@ -118,7 +118,7 @@ export async function updateTokenRaw(id: bigint, token: string): Promise<GithubT
  */
 export async function disableTokenById(
   id: bigint,
-  reason: 'operator' | 'auto-rotation',
+  reason: 'operator' | 'auto-rotation' | 'invalid-credentials',
   actorUserId?: bigint,
 ): Promise<GithubToken> {
   const row = await prisma.githubToken.update({

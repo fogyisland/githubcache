@@ -56,6 +56,7 @@ const config = [
       'node_modules/**',
       'dist/**',
       'release/**',
+      'UP/**',
       'coverage/**',
       '.superpowers/**',
       '.claude/**',

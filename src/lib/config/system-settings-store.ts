@@ -8,13 +8,13 @@ import { prisma } from '@/lib/db/client';
  */
 
 interface GHCSystemSettingsGlobal {
-  __ghcSystemSettings?: Record<string, { value: string; expiresAt: number }>;
+  __ghcSystemSettings?: Record<string, { value: string | null; expiresAt: number }>;
 }
 
 const TTL_MS = 30_000;
 const globalSlot = globalThis as GHCSystemSettingsGlobal;
 
-function getCache(): Record<string, { value: string; expiresAt: number }> {
+function getCache(): Record<string, { value: string | null; expiresAt: number }> {
   if (!globalSlot.__ghcSystemSettings) {
     globalSlot.__ghcSystemSettings = {};
   }
@@ -33,12 +33,11 @@ export async function getSystemSetting(key: string): Promise<string | null> {
   }
 
   const row = await prisma.systemSetting.findUnique({ where: { key } });
-  if (row === null || row === undefined) {
-    return null;
-  }
-
-  cache[key] = { value: row.value, expiresAt: Date.now() + TTL_MS };
-  return row.value;
+  const value = row?.value ?? null;
+  // Cache both hits and misses (null) for TTL_MS so unconfigured keys
+  // don't re-query the DB multiple times per request.
+  cache[key] = { value, expiresAt: Date.now() + TTL_MS };
+  return value;
 }
 
 /**

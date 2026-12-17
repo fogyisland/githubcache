@@ -101,6 +101,7 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 vi.mock('@/lib/reports/queries', () => ({
+  requestLogSummary: async () => ({ total: 4321, hitRate: 0.78, avgLatencyMs: 33 }),
   totalRequests: async () => 4321,
   cacheHitRate: async () => 0.78,
   avgLatency: async () => 33,

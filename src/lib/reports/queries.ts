@@ -29,6 +29,47 @@ export async function requestsOverTime(
   }));
 }
 
+export interface RequestLogSummary {
+  total: number;
+  hitRate: number;
+  avgLatencyMs: number;
+}
+
+/**
+ * Compute total, cache hit rate, and average latency in a single range scan
+ * instead of three separate full-range queries on request_log.
+ */
+export async function requestLogSummary(
+  from: Date,
+  to: Date,
+): Promise<RequestLogSummary> {
+  const rows = await prisma.$queryRaw<
+    Array<{ total: bigint; hits: bigint | null; avgLatency: unknown }>
+  >`
+    SELECT
+      COUNT(*) AS total,
+      SUM(CASE WHEN cache_hit = 1 THEN 1 ELSE 0 END) AS hits,
+      AVG(duration_ms) AS avgLatency
+    FROM request_log
+    WHERE created_at >= ${from} AND created_at < ${to}
+  `;
+  const row = rows[0];
+  const total = Number(row?.total ?? 0n);
+  const hits = Number(row?.hits ?? 0n);
+  const rawAvg = row?.avgLatency;
+  const avgLatencyMs =
+    rawAvg === null || rawAvg === undefined
+      ? 0
+      : typeof rawAvg === 'number'
+        ? rawAvg
+        : Number(String(rawAvg));
+  return {
+    total,
+    hitRate: total === 0 ? 0 : hits / total,
+    avgLatencyMs: Number.isFinite(avgLatencyMs) ? avgLatencyMs : 0,
+  };
+}
+
 export async function totalRequests(from: Date, to: Date): Promise<number> {
   const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
     SELECT COUNT(*) AS count FROM request_log

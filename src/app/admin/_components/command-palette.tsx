@@ -147,8 +147,23 @@ export function CommandPalette(_props: Record<string, never> = {}): ReactElement
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
   const [data, setData] = useState<PaletteData | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   const t = useTranslations('admin.shell.palette');
+
+  async function fetchPaletteData(): Promise<void> {
+    setLoadError(false);
+    try {
+      const res = await fetch('/api/admin/palette');
+      if (!res.ok) {
+        setLoadError(true);
+        return;
+      }
+      setData((await res.json()) as PaletteData);
+    } catch {
+      setLoadError(true);
+    }
+  }
 
   // Lazy-fetch palette data the first time the palette opens. Using a
   // one-shot `ghc:open-palette` event listener (rather than fetch on
@@ -158,9 +173,8 @@ export function CommandPalette(_props: Record<string, never> = {}): ReactElement
   // re-renders the dialog with the now-populated hits.
   useEffect(() => {
     if (data !== null) return;
-    const open = async (): Promise<void> => {
-      const res = await fetch('/api/admin/palette');
-      if (res.ok) setData((await res.json()) as PaletteData);
+    const open = (): void => {
+      void fetchPaletteData();
     };
     window.addEventListener('ghc:open-palette', open, { once: true });
     return () => window.removeEventListener('ghc:open-palette', open);
@@ -248,7 +262,18 @@ export function CommandPalette(_props: Record<string, never> = {}): ReactElement
           />
         </label>
 
-        {data === null ? (
+        {loadError ? (
+          <div className="ghc-admin-palette-empty">
+            <div>{t('loadError', { defaultValue: 'Failed to load palette data.' })}</div>
+            <button
+              type="button"
+              onClick={() => void fetchPaletteData()}
+              className="ghc-btn-ghost mt-2 text-xs"
+            >
+              {t('retry', { defaultValue: 'Retry' })}
+            </button>
+          </div>
+        ) : data === null ? (
           <div className="ghc-admin-palette-empty">{t('loading', { defaultValue: 'Loading…' })}</div>
         ) : allHits.length === 0 ? (
           <div className="ghc-admin-palette-empty">

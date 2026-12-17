@@ -3,7 +3,6 @@ import { logger } from '@/lib/logger';
 import { createHash } from 'crypto';
 import { parseNodes } from '@/lib/cache/parser';
 import { lookupRepo, type QueryResult } from '@/lib/cache/lookup';
-import { prisma } from '@/lib/db/client';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
 import { touchApiKeyLastUsedAt } from '@/lib/api-keys/last-used-throttle';
 import { recordRequest } from '@/lib/db/request-log';

@@ -6,6 +6,7 @@ import type { RefreshJob, Repository } from '@prisma/client';
 import { prisma } from '@/lib/db/client';
 import { runTick, _resetAutoPauseForTesting } from '@/lib/scheduler/tick';
 import { isPaused, resume } from '@/lib/scheduler/state';
+import { githubExtrasHandlers } from './helpers/github-extras';
 
 // Hoist the pickToken queue so the vi.mock factory and test bodies share it.
 const pickQueue = vi.hoisted(() => {
@@ -78,6 +79,8 @@ function ghOk(name: string) {
     http.get(`${GH_BASE}/repos/${TEST_OWNER}/${name}/branches`, () =>
       HttpResponse.json([], { headers: {} }),
     ),
+    // Enriched secondary endpoints (languages / contributors / tags / readme).
+    ...githubExtrasHandlers(),
   ];
 }
 

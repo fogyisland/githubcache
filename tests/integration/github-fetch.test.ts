@@ -3,6 +3,7 @@ import { setupServer } from 'msw/node';
 import { http, HttpResponse } from 'msw';
 import { Octokit } from '@octokit/rest';
 import { fetchRepoCore } from '@/lib/github/client';
+import { githubExtrasHandlers } from './helpers/github-extras';
 
 // Hoist the pickToken queue so vi.mock factory and test bodies share it
 const pickQueue = vi.hoisted(() => {
@@ -25,13 +26,15 @@ vi.mock('@/lib/github/pool', () => ({
     return pickQueue.queue.shift() ?? null;
   }),
   recordUsage: vi.fn(() => Promise.resolve()),
+  markTokenInvalid: vi.fn(() => Promise.resolve()),
+  nextAvailableAt: vi.fn(() => null),
   getBackoff: vi.fn(() => 10), // tiny backoff for tests
   shutdownPool: vi.fn(() => Promise.resolve()),
   poolSize: vi.fn(() => pickQueue.queue.length + 1),
 }));
 
 vi.mock('@/lib/logger', () => ({
-  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
 // Default MSW handler — override per test with server.use()
@@ -52,6 +55,8 @@ const server = setupServer(
   http.get('https://api.github.com/repos/:owner/:name/branches', () =>
     HttpResponse.json([]),
   ),
+  // Enriched secondary endpoints (languages / contributors / tags / readme).
+  ...githubExtrasHandlers(),
 );
 
 describe('fetchRepoCore (pool-based)', () => {

@@ -1,8 +1,9 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useRef, type ClipboardEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { lookupAction, type LookupFormState } from '@/app/_actions/lookup';
+import { parseGitHubUrl } from '@/lib/ingestion/providers/extract';
 import { LookupResultCard } from './lookup-result-card';
 import { SubmitButton } from './submit-button';
 
@@ -11,6 +12,21 @@ const initialState: LookupFormState = { status: 'idle' };
 export function LookupForm() {
   const t = useTranslations('home.lookup.form');
   const [state, formAction] = useActionState(lookupAction, initialState);
+  const ownerRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  function handleSmartPaste(e: ClipboardEvent<HTMLInputElement>): void {
+    const pasted = e.clipboardData.getData('text').trim();
+    if (!pasted.includes('/') && !pasted.includes(':')) return;
+    const parsed = parseGitHubUrl(pasted);
+    if (!parsed) return;
+    e.preventDefault();
+    if (ownerRef.current) ownerRef.current.value = parsed.owner;
+    if (nameRef.current) {
+      nameRef.current.value = parsed.name;
+      nameRef.current.focus();
+    }
+  }
 
   return (
     <>
@@ -22,24 +38,28 @@ export function LookupForm() {
         <label className="flex flex-1 flex-col gap-1.5">
           <span className="ghc-eyebrow">{t('ownerLabel')}</span>
           <input
+            ref={ownerRef}
             type="text"
             name="owner"
             placeholder={t('ownerPlaceholder')}
             required
             autoComplete="off"
             spellCheck={false}
+            onPaste={handleSmartPaste}
             className="ghc-input"
           />
         </label>
         <label className="flex flex-1 flex-col gap-1.5">
           <span className="ghc-eyebrow">{t('repoLabel')}</span>
           <input
+            ref={nameRef}
             type="text"
             name="name"
             placeholder={t('repoPlaceholder')}
             required
             autoComplete="off"
             spellCheck={false}
+            onPaste={handleSmartPaste}
             className="ghc-input"
           />
         </label>

@@ -2,10 +2,11 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import type { Repository } from '@prisma/client';
 import { getTranslations } from 'next-intl/server';
+import type { RecentLookupItem } from '@/lib/db/repositories';
 import { getDescription, getLanguage, getStars } from '@/lib/repo/metadata';
 
 interface Props {
-  repos: Repository[];
+  repos: Array<RecentLookupItem | Repository>;
 }
 
 export async function RecentLookupsList({ repos }: Props): Promise<ReactElement> {
@@ -50,10 +51,10 @@ export async function RecentLookupsList({ repos }: Props): Promise<ReactElement>
   return (
     <ul className="ghc-recent-grid">
       {repos.map((r) => {
-        const meta = r.metadata;
-        const description = getDescription(meta);
-        const language = getLanguage(meta);
-        const stars = getStars(meta);
+        const meta = 'metadata' in r ? r.metadata : null;
+        const description = r.description ?? getDescription(meta);
+        const language = r.language ?? getLanguage(meta);
+        const stars = r.stars || getStars(meta);
         const href = `/repo/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.name)}`;
         return (
           <li key={r.id.toString()}>

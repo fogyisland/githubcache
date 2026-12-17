@@ -26,6 +26,7 @@ type RefreshTickFn = () => Promise<unknown>;
 
 let tickFn: RefreshTickFn | null = null;
 let tickInterval: ReturnType<typeof setInterval> | null = null;
+let tickRunning = false;
 
 /**
  * Inject the function the refresh-tick interval should call on each fire.
@@ -67,13 +68,16 @@ export function resumeRefreshTick(): void {
   const fn = tickFn;
   tickInterval = setInterval(() => {
     // Defense-in-depth: if `pause()` flipped the flag between setInterval
-    // fires, skip the tick without doing any work. The M22 auto-pause path
-    // also calls pauseRefreshTick() to fully clearInterval, so this branch
-    // is only hit if pause() was called without the matching pauseRefreshTick().
-    if (isPaused()) return;
-    fn().catch((e: unknown) => {
-      logger.error({ err: e }, 'refresh tick handler failed');
-    });
+    // fires, or a previous tick is still in flight, skip without doing work.
+    if (isPaused() || tickRunning) return;
+    tickRunning = true;
+    fn()
+      .catch((e: unknown) => {
+        logger.error({ err: e }, 'refresh tick handler failed');
+      })
+      .finally(() => {
+        tickRunning = false;
+      });
   }, env.SCHEDULER_TICK_MS);
   tickInterval.unref?.();
   logger.info({ tickMs: env.SCHEDULER_TICK_MS }, 'refresh tick interval resumed');

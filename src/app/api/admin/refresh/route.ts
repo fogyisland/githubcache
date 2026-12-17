@@ -5,6 +5,7 @@ import { validateSession } from '@/lib/auth/session';
 import { verifyCsrf } from '@/lib/auth/csrf';
 import { writeAudit } from '@/lib/audit/writer';
 import { enqueueManualRefresh } from '@/lib/db/refresh-jobs';
+import { findNotFoundJob } from '@/lib/cache/lookup';
 import { pause, resume } from '@/lib/scheduler';
 import { prisma } from '@/lib/db/client';
 import { apiError } from '@/lib/api/errors';
@@ -103,6 +104,15 @@ export async function POST(req: Request): Promise<Response> {
   });
   if (!repo) {
     return apiError('not_found', 'repository not found', {}, req);
+  }
+
+  if (await findNotFoundJob(repo.owner, repo.name)) {
+    return apiError(
+      'conflict',
+      'repository is negatively cached as not found; clear the negative cache marker first',
+      {},
+      req,
+    );
   }
 
   const job = await enqueueManualRefresh({

@@ -58,14 +58,18 @@ export async function getSetupStatus(): Promise<SetupStatus> {
   if (!process.env.DATABASE_URL) {
     return { done: false, reason: 'database_unreachable' };
   }
-  if (!(await usersTableExists())) {
-    return { done: false, reason: 'users_table_missing' };
+  try {
+    if (!(await usersTableExists())) {
+      return { done: false, reason: 'users_table_missing' };
+    }
+    const adminCount = await prisma.user.count({
+      where: { role: 'admin' },
+    });
+    if (adminCount > 0) {
+      return { done: true, reason: 'admin_present' };
+    }
+    return { done: false, reason: 'no_admin_user' };
+  } catch {
+    return { done: false, reason: 'database_unreachable' };
   }
-  const adminCount = await prisma.user.count({
-    where: { role: 'admin' },
-  });
-  if (adminCount > 0) {
-    return { done: true, reason: 'admin_present' };
-  }
-  return { done: false, reason: 'no_admin_user' };
 }

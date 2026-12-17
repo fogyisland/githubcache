@@ -5,8 +5,25 @@ import {
   recordUsage,
   getBackoff,
   initPool,
+  markTokenInvalid,
+  nextAvailableAt,
 } from '@/lib/github/pool';
 import { recordGithubCall } from '@/lib/admin/github-request-volume';
+import { env } from '@/lib/config/env';
+import {
+  parseBranch,
+  parseContributors,
+  parseLanguages,
+  parseReadme,
+  parseRelease,
+  parseTags,
+  type BranchProjection,
+  type ContributorProjection,
+  type LanguageBreakdownItem,
+  type ReadmeProjection,
+  type ReleaseProjection,
+  type TagProjection,
+} from '@/lib/github/fields';
 
 let poolInitPromise: Promise<void> | null = null;
 
@@ -25,135 +42,256 @@ const sleep = (ms: number): Promise<void> =>
 
 const MAX_ATTEMPTS = 3;
 
+/** Build the "pool unavailable" error carrying the earliest retry time. */
+function poolUnavailable(message: string): GitHubUnavailable {
+  return new GitHubUnavailable(message, nextAvailableAt());
+}
+
+/**
+ * Shared classification of an Octokit failure inside a fetch retry loop.
+ *
+ * Returns normally => the caller should `continue` (try the next token /
+ * attempt). Throws => terminal for this call, no further retries:
+ *   - 404 / 410  -> NotFoundError (repo gone; never retried)
+ *   - 401        -> token is dead: dropped from pool + disabled, then rotate
+ *   - 403 + remaining=0 -> token exhausted, rotate (quota wait handled by pool)
+ *   - other 403  -> GitHubError 403 (terminal)
+ *   - 429        -> backoff then retry
+ *   - 5xx        -> short sleep then retry
+ *   - anything else -> GitHubError (no blind retry)
+ */
+async function handleGithubFailure(
+  e: unknown,
+  picked: { id: bigint },
+  attempt: number,
+  owner: string,
+  name: string,
+): Promise<void> {
+  const err = e as {
+    status?: number;
+    message?: string;
+    response?: { headers?: Record<string, string | undefined> };
+  };
+  const status = err?.status;
+
+  if (status === 404 || status === 410) {
+    throw new NotFoundError(`Repo ${owner}/${name} not found`, status);
+  }
+
+  if (status === 401) {
+    await markTokenInvalid(picked.id, err.message ?? 'bad credentials');
+    return; // rotate to another token (if none left, pickToken() -> null)
+  }
+
+  if (status === 403) {
+    const remainingRaw = err.response?.headers?.['x-ratelimit-remaining'];
+    const remaining =
+      remainingRaw !== undefined ? Number.parseInt(remainingRaw, 10) : NaN;
+    if (remaining === 0) {
+      const resetRaw = err.response?.headers?.['x-ratelimit-reset'];
+      const reset = resetRaw !== undefined ? Number.parseInt(resetRaw, 10) : 0;
+      if (Number.isFinite(reset) && reset > 0) {
+        await recordUsage(picked.id, 0, reset);
+      }
+      logger.warn(
+        { tokenId: picked.id.toString(), attempt, resetAt: reset },
+        'github token exhausted, rotating',
+      );
+      return;
+    }
+    throw new GitHubError('GH_FORBIDDEN', 403, err.message ?? 'forbidden');
+  }
+
+  if (status === 429) {
+    const backoffMs = getBackoff();
+    logger.warn({ backoffMs, attempt }, 'github rate limited, backing off');
+    await sleep(backoffMs);
+    return;
+  }
+
+  if (status !== undefined && status >= 500) {
+    await sleep(1000);
+    return;
+  }
+
+  logger.error({ err, attempt }, 'unexpected github error');
+  throw new GitHubError('GH_ERROR', status ?? 500, err?.message ?? 'unknown');
+}
+
 /**
  * Slim projection of a GitHub release — only the fields we store in metadata.
- * Full release payloads include `body` (markdown) + `assets[]` (each with
- * `browser_download_url`, `size`, `content_type`, ...). We keep assets as a
- * count + the head URL so consumers can fetch binaries on demand.
+ * Kept as a named re-export of the shared `ReleaseProjection` so existing
+ * imports (`@/lib/github/client`) keep working.
  */
-export interface ReleaseSummary {
-  tag_name: string;
-  name: string | null;
-  published_at: string | null;
-  html_url: string;
-  prerelease: boolean;
-  draft: boolean;
-  tarball_url: string | null;
-  zipball_url: string | null;
-  assets_count: number;
-}
+export type ReleaseSummary = ReleaseProjection;
 
 /**
  * Slim projection of a GitHub branch — only name + protection + head SHA.
  */
-export interface BranchSummary {
-  name: string;
-  protected: boolean;
-  commit_sha: string;
-}
+export type BranchSummary = BranchProjection;
 
 const MAX_RELEASES = 10;
 const MAX_BRANCHES = 20;
+const MAX_CONTRIBUTORS = 10;
+const MAX_TAGS = 20;
 
 /**
- * Map a raw GitHub release object to the slim metadata projection. Defensive
- * against null/missing fields — every field has a sensible fallback.
+ * Map a raw GitHub release object to the metadata projection.
  */
 function toReleaseSummary(raw: unknown): ReleaseSummary {
-  const r = raw as {
-    tag_name?: unknown;
-    name?: unknown;
-    published_at?: unknown;
-    html_url?: unknown;
-    prerelease?: unknown;
-    draft?: unknown;
-    tarball_url?: unknown;
-    zipball_url?: unknown;
-    assets?: unknown;
-  };
-  const assets = Array.isArray(r.assets) ? r.assets : [];
-  return {
-    tag_name: String(r.tag_name ?? ''),
-    name: (r.name ?? null) as string | null,
-    published_at: (r.published_at ?? null) as string | null,
-    html_url: String(r.html_url ?? ''),
-    prerelease: Boolean(r.prerelease),
-    draft: Boolean(r.draft),
-    tarball_url: (r.tarball_url ?? null) as string | null,
-    zipball_url: (r.zipball_url ?? null) as string | null,
-    assets_count: assets.length,
-  };
+  return parseRelease(raw);
 }
 
 /**
- * Map a raw GitHub branch object to the slim metadata projection.
+ * Map a raw GitHub branch object to the metadata projection.
  */
 function toBranchSummary(raw: unknown): BranchSummary {
-  const r = raw as {
-    name?: unknown;
-    protected?: unknown;
-    commit?: { sha?: unknown };
-  };
-  return {
-    name: String(r.name ?? ''),
-    protected: Boolean(r.protected),
-    commit_sha: String(r.commit?.sha ?? ''),
-  };
+  return parseBranch(raw);
+}
+
+type SecondaryEndpoint =
+  | 'releases'
+  | 'branches'
+  | 'languages'
+  | 'contributors'
+  | 'tags'
+  | 'readme';
+
+type SettledValue<T> = { ok: true; value: T } | { ok: false };
+
+/**
+ * Run one secondary GitHub call + log it to `github_request_events`.
+ * Never throws: failures are logged as warnings (404 => debug, since e.g. a
+ * repo without a README is routine) and surface as `{ ok: false }`.
+ */
+async function settleSecondary<T>(
+  endpoint: SecondaryEndpoint,
+  owner: string,
+  name: string,
+  call: () => Promise<T>,
+): Promise<SettledValue<T>> {
+  try {
+    const value = await call();
+    await recordGithubCall(endpoint, null, 200).catch((e: unknown) =>
+      logger.warn({ err: e }, `github_request_events insert failed (${endpoint})`),
+    );
+    return { ok: true, value };
+  } catch (reason: unknown) {
+    const status = (reason as { status?: number })?.status;
+    if (status === 404) {
+      logger.debug(
+        { owner, name, endpoint },
+        `github ${endpoint} returned 404; storing empty`,
+      );
+    } else {
+      logger.warn(
+        { err: reason, owner, name, endpoint },
+        `github ${endpoint} failed; storing empty`,
+      );
+    }
+    return { ok: false };
+  }
+}
+
+export interface VersionExtras {
+  releases: ReleaseSummary[];
+  branches: BranchSummary[];
+  languages: LanguageBreakdownItem[];
+  contributors: ContributorProjection[];
+  tags: TagProjection[];
+  readme: ReadmeProjection | null;
 }
 
 /**
- * Fetch `/repos/{owner}/{name}/releases?per_page=10` and `/branches?per_page=20`
- * concurrently via the same token that just did the main GET. Both are
- * non-fatal: failures are caught, logged, and surfaced as empty arrays so a
- * flaky secondary call doesn't poison the whole refresh.
+ * Fetch releases, branches, and the optional secondary endpoints
+ * (languages / contributors / tags / README) concurrently via the same token
+ * that just did the main GET. Every call is non-fatal: failures are caught,
+ * logged, and surfaced as empty arrays / null so a flaky secondary call
+ * doesn't poison the whole refresh.
  *
- * Returns `{releases, branches}` (always set, may be empty).
+ * The optional endpoints are individually controlled by `GITHUB_FETCH_*`
+ * environment switches (all default ON).
  */
 async function fetchVersionExtras(
   octokit: import('@octokit/rest').Octokit,
   owner: string,
   name: string,
-): Promise<{ releases: ReleaseSummary[]; branches: BranchSummary[] }> {
-  const [releasesResult, branchesResult] = await Promise.allSettled([
-    octokit.repos.listReleases({ owner, repo: name, per_page: MAX_RELEASES }),
-    octokit.repos.listBranches({ owner, repo: name, per_page: MAX_BRANCHES }),
-  ]);
-  if (releasesResult.status === 'rejected') {
-    logger.warn(
-      { err: releasesResult.reason, owner, name },
-      'github listReleases failed; storing empty releases',
-    );
-  }
-  if (branchesResult.status === 'rejected') {
-    logger.warn(
-      { err: branchesResult.reason, owner, name },
-      'github listBranches failed; storing empty branches',
-    );
-  }
+): Promise<VersionExtras> {
+  const fetchLanguages = env.GITHUB_FETCH_LANGUAGES;
+  const fetchContributors = env.GITHUB_FETCH_CONTRIBUTORS;
+  const fetchTags = env.GITHUB_FETCH_TAGS;
+  const fetchReadme = env.GITHUB_FETCH_README;
 
-  // M32.7.6 — log upstream calls (gated on 'fulfilled' so a 304 / 403
-  // path isn't double-counted; the caller's recordUsage already covers
-  // rejected quota cases).
-  if (releasesResult.status === 'fulfilled') {
-    await recordGithubCall('releases', null, 200).catch((e: unknown) =>
-      logger.warn({ err: e }, 'github_request_events insert failed (releases)'),
-    );
-  }
-  if (branchesResult.status === 'fulfilled') {
-    await recordGithubCall('branches', null, 200).catch((e: unknown) =>
-      logger.warn({ err: e }, 'github_request_events insert failed (branches)'),
-    );
-  }
+  const [releasesRes, branchesRes, languagesRes, contributorsRes, tagsRes, readmeRes] =
+    await Promise.all([
+      settleSecondary<unknown[]>('releases', owner, name, async () => {
+        const res = await octokit.repos.listReleases({
+          owner,
+          repo: name,
+          per_page: MAX_RELEASES,
+        });
+        return res.data as unknown[];
+      }),
+      settleSecondary<unknown[]>('branches', owner, name, async () => {
+        const res = await octokit.repos.listBranches({
+          owner,
+          repo: name,
+          per_page: MAX_BRANCHES,
+        });
+        return res.data as unknown[];
+      }),
+      fetchLanguages
+        ? settleSecondary<unknown>('languages', owner, name, async () => {
+            const res = await octokit.repos.listLanguages({ owner, repo: name });
+            return res.data as unknown;
+          })
+        : Promise.resolve<SettledValue<unknown>>({ ok: false }),
+      fetchContributors
+        ? settleSecondary<unknown>('contributors', owner, name, async () => {
+            const res = await octokit.repos.listContributors({
+              owner,
+              repo: name,
+              per_page: MAX_CONTRIBUTORS,
+            });
+            return res.data as unknown;
+          })
+        : Promise.resolve<SettledValue<unknown>>({ ok: false }),
+      fetchTags
+        ? settleSecondary<unknown>('tags', owner, name, async () => {
+            const res = await octokit.repos.listTags({
+              owner,
+              repo: name,
+              per_page: MAX_TAGS,
+            });
+            return res.data as unknown;
+          })
+        : Promise.resolve<SettledValue<unknown>>({ ok: false }),
+      fetchReadme
+        ? settleSecondary<unknown>('readme', owner, name, async () => {
+            const res = await octokit.repos.getReadme({ owner, repo: name });
+            return res.data as unknown;
+          })
+        : Promise.resolve<SettledValue<unknown>>({ ok: false }),
+    ]);
 
-  const releases =
-    releasesResult.status === 'fulfilled'
-      ? (releasesResult.value.data as unknown[]).map(toReleaseSummary)
+  const releases = releasesRes.ok
+    ? (Array.isArray(releasesRes.value) ? releasesRes.value : []).map(toReleaseSummary)
+    : [];
+  const branches = branchesRes.ok
+    ? (Array.isArray(branchesRes.value) ? branchesRes.value : []).map(toBranchSummary)
+    : [];
+  const languages = languagesRes.ok ? parseLanguages(languagesRes.value) : [];
+  const contributors =
+    contributorsRes.ok && Array.isArray(contributorsRes.value)
+      ? parseContributors(contributorsRes.value)
       : [];
-  const branches =
-    branchesResult.status === 'fulfilled'
-      ? (branchesResult.value.data as unknown[]).map(toBranchSummary)
-      : [];
-  return { releases, branches };
+  const tags =
+    tagsRes.ok && Array.isArray(tagsRes.value) ? parseTags(tagsRes.value) : [];
+  const readme = readmeRes.ok
+    ? parseReadme(readmeRes.value, env.GITHUB_README_MAX_CHARS)
+    : null;
+
+  return { releases, branches, languages, contributors, tags, readme };
 }
 
 // -----------------------------------------------------------------------------
@@ -185,7 +323,7 @@ export async function fetchReleasesOnly(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const picked = pickToken();
     if (!picked) {
-      throw new GitHubUnavailable(
+      throw poolUnavailable(
         'no github tokens available (all exhausted or pool not initialized)',
       );
     }
@@ -229,15 +367,15 @@ export async function fetchReleasesOnly(
       };
     } catch (e: unknown) {
       lastError = e;
-      const backoff = getBackoff();
-      if (backoff) {
-        await sleep(backoff);
-        continue;
+      if ((e as { status?: number })?.status === 304) {
+        return { releases: [], ...(etag ? { etag } : {}), notModified: true };
       }
-      throw e;
+      await handleGithubFailure(e, picked, attempt, owner, name);
     }
   }
-  throw lastError ?? new GitHubUnavailable('fetchReleasesOnly: exhausted retries');
+  throw poolUnavailable(
+    `fetchReleasesOnly: exhausted retries: ${(lastError as Error)?.message ?? 'unknown'}`,
+  );
 }
 
 export async function fetchBranchesOnly(
@@ -250,7 +388,7 @@ export async function fetchBranchesOnly(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const picked = pickToken();
     if (!picked) {
-      throw new GitHubUnavailable(
+      throw poolUnavailable(
         'no github tokens available (all exhausted or pool not initialized)',
       );
     }
@@ -292,15 +430,15 @@ export async function fetchBranchesOnly(
       };
     } catch (e: unknown) {
       lastError = e;
-      const backoff = getBackoff();
-      if (backoff) {
-        await sleep(backoff);
-        continue;
+      if ((e as { status?: number })?.status === 304) {
+        return { branches: [], ...(etag ? { etag } : {}), notModified: true };
       }
-      throw e;
+      await handleGithubFailure(e, picked, attempt, owner, name);
     }
   }
-  throw lastError ?? new GitHubUnavailable('fetchBranchesOnly: exhausted retries');
+  throw poolUnavailable(
+    `fetchBranchesOnly: exhausted retries: ${(lastError as Error)?.message ?? 'unknown'}`,
+  );
 }
 
 export interface FetchRepoCoreResult {
@@ -316,6 +454,14 @@ export interface FetchRepoCoreResult {
    * Top-N branches (alphabetical / default order from GitHub). Set on 200 only.
    */
   branches?: BranchSummary[];
+  /** Language byte breakdown. Set on 200 only. */
+  languages?: LanguageBreakdownItem[];
+  /** Top-N contributors. Set on 200 only. */
+  contributors?: ContributorProjection[];
+  /** Top-N git tags. Set on 200 only. */
+  tags?: TagProjection[];
+  /** Decoded README (truncated). Set on 200 only; null when absent. */
+  readme?: ReadmeProjection | null;
 }
 
 export async function fetchRepoCore(
@@ -329,7 +475,7 @@ export async function fetchRepoCore(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const picked = pickToken();
     if (!picked) {
-      throw new GitHubUnavailable(
+      throw poolUnavailable(
         'no github tokens available (all exhausted or pool not initialized)',
       );
     }
@@ -360,88 +506,53 @@ export async function fetchRepoCore(
         logger.warn({ err: e, fn: 'fetchRepoCore' }, 'github_request_events insert failed'),
       );
 
-      // M20.8: also fetch top-N releases + top-N branches for version data.
-      // Non-fatal: a flaky listReleases / listBranches call does NOT poison
-      // the whole refresh — we just store empty arrays in metadata.
-      const { releases, branches } = await fetchVersionExtras(
-        picked.octokit,
-        owner,
-        name,
-      );
+      // M20.8: also fetch releases, branches, and the optional secondary
+      // endpoints (languages / contributors / tags / README) for a richer
+      // metadata projection. Non-fatal: a flaky secondary call does NOT
+      // poison the whole refresh — we just store empty values.
+      const { releases, branches, languages, contributors, tags, readme } =
+        await fetchVersionExtras(picked.octokit, owner, name);
 
       if (responseEtag) {
-        return { data: res.data, etag: responseEtag, releases, branches };
+        return {
+          data: res.data,
+          etag: responseEtag,
+          releases,
+          branches,
+          languages,
+          contributors,
+          tags,
+          readme,
+        };
       }
-      return { data: res.data, releases, branches };
+      return {
+        data: res.data,
+        releases,
+        branches,
+        languages,
+        contributors,
+        tags,
+        readme,
+      };
     } catch (e: unknown) {
       lastError = e;
-      const err = e as {
-        status?: number;
-        message?: string;
-        response?: { headers?: Record<string, string | undefined> };
-      };
-      const status = err?.status;
+      const status = (e as { status?: number })?.status;
 
-      // 304 Not Modified — Octokit throws on 3xx by default. The etag is still
-      // valid (we sent it, server confirmed resource is unchanged). Return
-      // notModified so caller can skip the parse+upsert. We deliberately do
-      // NOT fetch version extras on 304 — the caller already has them, and
-      // this saves 2 API calls per cache hit.
+      // 304 Not Modified — Octokit throws on 3xx by default. Return notModified
+      // so the caller can skip parse+upsert (no extras fetched; saves 2 calls).
       if (status === 304) {
         return etag !== undefined
           ? { notModified: true, etag }
           : { notModified: true };
       }
 
-      if (status === 404) {
-        throw new NotFoundError(`Repo ${owner}/${name} not found`);
-      }
-
-      if (status === 403) {
-        const remainingRaw = err.response?.headers?.['x-ratelimit-remaining'];
-        const remaining =
-          remainingRaw !== undefined ? Number.parseInt(remainingRaw, 10) : NaN;
-        // 403 with remaining=0 means this token is exhausted — mark it
-        // exhausted in the pool so poolStatus() reports it, then rotate.
-        // Without recordUsage() the in-memory entry stays fresh-looking
-        // and the scheduler keeps picking it (M22.1 fix).
-        if (remaining === 0) {
-          const resetRaw = err.response?.headers?.['x-ratelimit-reset'];
-          const reset = resetRaw !== undefined ? Number.parseInt(resetRaw, 10) : 0;
-          if (Number.isFinite(reset) && reset > 0) {
-            await recordUsage(picked.id, 0, reset);
-          }
-          logger.warn(
-            { tokenId: picked.id.toString(), attempt, resetAt: reset },
-            'github token exhausted, rotating',
-          );
-          continue;
-        }
-        throw new GitHubError('GH_FORBIDDEN', 403, err.message ?? 'forbidden');
-      }
-
-      if (status === 429) {
-        const backoffMs = getBackoff();
-        logger.warn({ backoffMs, attempt }, 'github rate limited, backing off');
-        await sleep(backoffMs);
-        continue;
-      }
-
-      if (status !== undefined && status >= 500) {
-        await sleep(1000);
-        continue;
-      }
-
-      logger.error({ err, attempt }, 'unexpected github error');
-      throw new GitHubError(
-        'GH_ERROR',
-        status ?? 500,
-        err?.message ?? 'unknown',
-      );
+      // 404/410 -> NotFoundError (immediate), 401 -> drop token + rotate,
+      // 403/429/5xx handled in the shared classifier.
+      await handleGithubFailure(e, picked, attempt, owner, name);
     }
   }
 
-  throw new GitHubUnavailable(
+  throw poolUnavailable(
     `github unreachable after ${MAX_ATTEMPTS} attempts: ${(lastError as Error)?.message ?? 'unknown'}`,
   );
 }

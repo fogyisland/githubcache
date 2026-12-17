@@ -1,4 +1,4 @@
-import { JetBrains_Mono, IBM_Plex_Sans, IBM_Plex_Mono, Fraunces, Space_Grotesk } from 'next/font/google';
+import { JetBrains_Mono, IBM_Plex_Sans, IBM_Plex_Mono, Space_Grotesk } from 'next/font/google';
 import { headers } from 'next/headers';
 import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
@@ -23,11 +23,6 @@ import { getSiteName } from '@/lib/config/system-settings-store';
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   variable: '--font-mono',
-  display: 'swap',
-});
-const fraunces = Fraunces({
-  subsets: ['latin'],
-  variable: '--font-serif',
   display: 'swap',
 });
 const plexSans = IBM_Plex_Sans({
@@ -109,7 +104,7 @@ export default async function RootLayout({
     <html
       lang={locale}
       data-theme={theme}
-      className={`${jetbrainsMono.variable} ${fraunces.variable} ${plexSans.variable} ${plexMono.variable} ${spaceGrotesk.variable}`}
+      className={`${jetbrainsMono.variable} ${plexSans.variable} ${plexMono.variable} ${spaceGrotesk.variable}`}
     >
       <body className="min-h-screen font-sans antialiased">
         <WebVitalsErrorShield />
@@ -125,7 +120,6 @@ export default async function RootLayout({
 // Expose for unit-test assertions on the layout itself.
 export const fonts = {
   jetbrainsMono,
-  fraunces,
   plexSans,
   plexMono,
   spaceGrotesk,

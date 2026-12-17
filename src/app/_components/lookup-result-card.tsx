@@ -91,13 +91,22 @@ export function LookupResultCard({ result }: Props) {
   }
   // ResultPending — cache miss, enqueued for the scheduler (M20).
   if (result.fetch_status === 'pending') {
+    const [o, n] = result.canonical.split('/');
+    const detailHref = o && n ? `/repo/${encodeURIComponent(o)}/${encodeURIComponent(n)}` : '/';
     return (
-      <div className="ghc-fade-up mt-5 border border-[color:var(--color-accent)] px-4 py-3 text-sm text-[color:var(--color-accent)]">
-        <span className="font-mono font-semibold">
-          <span className="ghc-status ghc-status-pending">[QUEUE]</span>{' '}
-          {result.canonical}
-        </span>{' '}
-        — enqueued at {result.queuedAt}; scheduled for {result.scheduledFor}
+      <div className="ghc-card ghc-fade-up mt-5 border-[color:var(--color-accent)] px-4 py-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono font-semibold text-[color:var(--color-accent)]">
+            <span className="ghc-status ghc-status-pending">[QUEUE]</span>{' '}
+            {result.canonical}
+          </span>
+          <Link href={detailHref} className="ghc-link text-xs font-medium">
+            {t('viewDetails')} →
+          </Link>
+        </div>
+        <p className="mt-1 text-xs text-[color:var(--color-ink-muted)]">
+          已加入后台抓取队列，预计完成时间：{new Date(result.expectedAt).toLocaleTimeString()}
+        </p>
       </div>
     );
   }

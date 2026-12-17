@@ -45,16 +45,38 @@ export const updateRepo = (args: {
 }): Promise<Repository> =>
   prisma.repository.update({ where: { id: args.id }, data: args.data });
 
+export interface RecentLookupItem {
+  id: bigint;
+  owner: string;
+  name: string;
+  description: string | null;
+  language: string | null;
+  stars: number;
+  lastFetchedAt: Date | null;
+}
+
 /**
  * Top N most-recently-fetched 'ok' repositories. Used by the homepage
  * recent-lookups list (M9.5). Skips not_found / forbidden / error rows
  * since those would be misleading as "recently browsed" entries.
+ *
+ * Uses a narrow `select` so we don't transfer large `node`/`metadata` JSON
+ * blobs over the wire on every homepage render.
  */
-export const recentLookups = (limit: number): Promise<Repository[]> =>
+export const recentLookups = (limit: number): Promise<RecentLookupItem[]> =>
   prisma.repository.findMany({
     where: { fetchStatus: 'ok', lastFetchedAt: { not: null } },
     orderBy: { lastFetchedAt: 'desc' },
     take: limit,
+    select: {
+      id: true,
+      owner: true,
+      name: true,
+      description: true,
+      language: true,
+      stars: true,
+      lastFetchedAt: true,
+    },
   });
 
 // -----------------------------------------------------------------------------
@@ -144,11 +166,27 @@ export function computeNextRefreshAt(
   return { at: earliest.at, facet: earliest.facet };
 }
 
+export interface RepositoryListItem {
+  id: bigint;
+  owner: string;
+  name: string;
+  fetchStatus: FetchStatus;
+  fetchError: string | null;
+  lastFetchedAt: Date | null;
+  coreFetchedAt: Date | null;
+  releasesFetchedAt: Date | null;
+  branchesFetchedAt: Date | null;
+  createdAt: Date;
+  stars: number;
+  forks: number;
+  language: string | null;
+}
+
 export async function listRepositories(opts: {
   fetchStatus?: FetchStatus;
   skip: number;
   take: number;
-}): Promise<{ rows: Repository[]; total: number }> {
+}): Promise<{ rows: RepositoryListItem[]; total: number }> {
   const where: Prisma.RepositoryWhereInput = {};
   if (opts.fetchStatus) where.fetchStatus = opts.fetchStatus;
   const [rows, total] = await Promise.all([
@@ -157,6 +195,21 @@ export async function listRepositories(opts: {
       orderBy: { lastFetchedAt: { sort: 'desc', nulls: 'last' } },
       skip: opts.skip,
       take: opts.take,
+      select: {
+        id: true,
+        owner: true,
+        name: true,
+        fetchStatus: true,
+        fetchError: true,
+        lastFetchedAt: true,
+        coreFetchedAt: true,
+        releasesFetchedAt: true,
+        branchesFetchedAt: true,
+        createdAt: true,
+        stars: true,
+        forks: true,
+        language: true,
+      },
     }),
     prisma.repository.count({ where }),
   ]);

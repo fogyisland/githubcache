@@ -33,6 +33,7 @@ export function AdminStatusBar({ initialData }: Props): JSX.Element {
   useEffect(() => {
     let cancelled = false;
     const tick = async (): Promise<void> => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const fresh = await adminFetch<AdminStatusBarData>('/api/admin/status', {
           cache: 'no-store',
@@ -43,9 +44,11 @@ export function AdminStatusBar({ initialData }: Props): JSX.Element {
       }
     };
     const id = setInterval(tick, 10_000);
+    document.addEventListener('visibilitychange', tick);
     return () => {
       cancelled = true;
       clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
     };
   }, []);
 

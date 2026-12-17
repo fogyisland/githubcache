@@ -56,4 +56,29 @@ describe('parseNodes', () => {
     expect(parseNodes('not an object').ok).toBe(false);
     expect(parseNodes(null).ok).toBe(false);
   });
+
+  it('accepts deep GitHub URLs and SSH remotes via shared extractor', () => {
+    const deep = parseNodes({ nodes: ['https://github.com/facebook/react/tree/main/packages'] });
+    expect(deep).toEqual({
+      ok: true,
+      nodes: [
+        {
+          owner: 'facebook',
+          name: 'react',
+          original: 'https://github.com/facebook/react/tree/main/packages',
+        },
+      ],
+    });
+
+    const ssh = parseNodes({ nodes: ['git@github.com:vuejs/core.git'] });
+    expect(ssh).toEqual({
+      ok: true,
+      nodes: [{ owner: 'vuejs', name: 'core', original: 'git@github.com:vuejs/core.git' }],
+    });
+  });
+
+  it('rejects reserved GitHub site routes and other hosts', () => {
+    expect(parseNodes({ nodes: ['https://github.com/topics/react'] }).ok).toBe(false);
+    expect(parseNodes({ nodes: ['https://gitlab.com/foo/bar'] }).ok).toBe(false);
+  });
 });
