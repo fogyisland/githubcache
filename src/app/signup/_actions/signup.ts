@@ -11,6 +11,7 @@ import { sendSignupWelcomeEmail } from '@/lib/email/triggers/signup-welcome';
 import { logger } from '@/lib/logger';
 import { getSignupRateLimit } from '@/lib/auth/signup-rate';
 import { UserStatus } from '@/lib/db/users';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 
 export interface SignupState {
   status: 'idle' | 'ok' | 'invalid' | 'duplicate' | 'rate_limited' | 'error';
@@ -29,22 +30,6 @@ const SignupSchema = z.object({
   passwordConfirm: z.string().min(1).max(200),
   name: z.string().max(100).optional(),
 });
-
-/**
- * Extract the client IP from the inbound request — same logic as the
- * login route. Falls back to `unknown` so the rate limiter still
- * applies (the bucket just keys on the literal `unknown` and so a real
- * IP, a missing header, and a deliberate spoof all share the same
- * bucket — acceptable for a low-stakes 50000/hr cap).
- */
-function getClientIp(headersList: Headers): string {
-  const fwd = headersList.get('x-forwarded-for');
-  if (fwd && fwd.length > 0) {
-    const first = fwd.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return 'unknown';
-}
 
 /**
  * Read the request origin (scheme + host) for absolute URLs in emails.
@@ -85,7 +70,7 @@ export async function signupAction(
   formData: FormData,
 ): Promise<SignupState> {
   const headersList = await headers();
-  const ip = getClientIp(headersList);
+  const ip = clientIpFromHeaders(headersList);
 
   // 1. Rate limit per IP (default 50000/hour). We do this before
   //    zod-validate so abuse doesn't get a free parse; the limit is

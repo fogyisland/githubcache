@@ -56,6 +56,23 @@ const booleanWithDefault = (dflt: boolean) =>
     return v;
   }, z.boolean().default(dflt));
 
+const optionalBoolean = z.preprocess((v: unknown) => {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') {
+    const normalized = v.trim().toLowerCase();
+    if (normalized === '') return undefined;
+    if (normalized === 'true' || normalized === '1' || normalized === 'yes' || normalized === 'on') {
+      return true;
+    }
+    if (normalized === 'false' || normalized === '0' || normalized === 'no' || normalized === 'off') {
+      return false;
+    }
+  }
+  return v;
+}, z.boolean().optional());
+
+const DEFAULT_DEV_SESSION_SECRET = 'dev-secret-change-me-32-chars-min-aaaaa';
+
 const schema = z.object({
   // M28.bug16 — DATABASE_URL is OPTIONAL in the schema so the build
   // (`next build` page-data collection) can succeed before the wizard
@@ -74,11 +91,12 @@ const schema = z.object({
   SESSION_SECRET: z
     .string()
     .min(32, 'SESSION_SECRET must be at least 32 chars')
-    .default('dev-secret-change-me-32-chars-min-aaaaa'),
+    .default(DEFAULT_DEV_SESSION_SECRET),
+  COOKIE_SECURE: optionalBoolean,
   SCHEDULER_BATCH_SIZE: positiveIntWithDefault(10),
   SCHEDULER_TICK_MS: positiveIntWithDefault(60_000),
   NIGHTLY_SWEEP_INTERVAL_MS: positiveIntWithDefault(24 * 60 * 60_000),
-  SCHEDULER_ENABLED: z.coerce.boolean().default(true),
+  SCHEDULER_ENABLED: booleanWithDefault(true),
   WEBHOOK_WORKER_TICK_MS: positiveIntWithDefault(15_000),
   WEBHOOK_WORKER_BATCH_SIZE: positiveIntWithDefault(25),
   // Per-IP rate limit for the public lookup form (no X-API-Key required).
@@ -94,13 +112,13 @@ const schema = z.object({
   // instead of the legacy `metadata` JSON. Off by default; flip on
   // for a canary run before rolling out globally. See .superpowers/sdd/
   // m27-incremental-refresh/ for the rollout plan.
-  M27_READ_FROM_TABLES: z.coerce.boolean().default(false),
+  M27_READ_FROM_TABLES: booleanWithDefault(false),
   // M27.4 — refresh-by-kind switch. When true, refreshOne dispatches
   // by job.kind: `core` does the full re-fetch (today's path);
   // `releases` hits only /releases; `branches` hits only /branches.
   // Off by default; M27.5's per-facet scheduler enqueues the
   // releases + branches jobs once this is on.
-  M27_REFRESH_BY_KIND: z.coerce.boolean().default(false),
+  M27_REFRESH_BY_KIND: booleanWithDefault(false),
   // M27.5 — per-facet sweep cadences. The releases + branches sweeps
   // run daily by default (cheap, only list endpoints). The core sweep
   // runs weekly — the full /repos/{o}/{n} call is more expensive
@@ -118,7 +136,7 @@ const schema = z.object({
   // When behind a proxy / load balancer, trust X-Forwarded-For for the
   // client IP used in per-IP rate-limit + audit logs. Set to 1 only when
   // the upstream proxy strips/sets client IP correctly.
-  TRUST_PROXY: z.coerce.boolean().default(false),
+  TRUST_PROXY: booleanWithDefault(false),
   // M17 — Database backup retention. After every successful backup the
   // oldest files in BACKUP_DIR are trimmed so the directory holds at
   // most this many .sql.gz files. Set to 0 to keep forever (not
@@ -164,6 +182,19 @@ const schema = z.object({
   GITHUB_FETCH_TAGS: booleanWithDefault(true),
   GITHUB_FETCH_README: booleanWithDefault(true),
   GITHUB_README_MAX_CHARS: positiveIntWithDefault(8_192),
+}).superRefine((val, ctx) => {
+  if (
+    val.NODE_ENV === 'production' &&
+    val.DATABASE_URL &&
+    process.env['NEXT_PHASE'] !== 'phase-production-build' &&
+    val.SESSION_SECRET === DEFAULT_DEV_SESSION_SECRET
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['SESSION_SECRET'],
+      message: 'SESSION_SECRET must be set to a unique secret in production',
+    });
+  }
 });
 
 type ParsedEnv = z.infer<typeof schema>;

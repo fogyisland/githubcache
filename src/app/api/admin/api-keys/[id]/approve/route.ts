@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { approveKey } from '@/lib/api-keys/workflow';
 import { validateSession } from '@/lib/auth/session';
+import { isAdminPanelAllowed } from '@/lib/auth/require-admin';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 import { logger } from '@/lib/logger';
 import { apiError } from '@/lib/api/errors';
 import { sendApiKeyApprovedEmail } from '@/lib/email/triggers/api-key-approved';
@@ -38,6 +40,9 @@ export async function POST(req: Request, { params }: Params): Promise<Response> 
   if (user.status !== UserStatus.Active) {
     return apiError('forbidden', 'account_disabled', {}, req);
   }
+  if (!isAdminPanelAllowed(user)) {
+    return apiError('forbidden', 'forbidden', {}, req);
+  }
 
   let id: bigint;
   try {
@@ -61,12 +66,12 @@ export async function POST(req: Request, { params }: Params): Promise<Response> 
   }
 
   try {
-    const fwd = req.headers.get('x-forwarded-for');
+    const ip = clientIpFromHeaders(req.headers);
     const result = await approveKey({
       id,
       ...body,
       actorUserId: user.id,
-      ...(fwd !== null && fwd !== '' ? { ip: fwd } : {}),
+      ...(ip !== 'unknown' ? { ip } : {}),
     });
 
     // M25 — email the plaintext key to the owner when SMTP is configured.

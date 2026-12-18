@@ -1,4 +1,4 @@
-import { env } from '@/lib/config/env';
+import { isCookieSecure } from '@/lib/auth/session';
 
 export const CSRF_COOKIE_NAME = 'ghc_csrf';
 const CSRF_HEADER_NAME = 'x-csrf-token'; // lowercase per HTTP/2 + Fetch spec
@@ -32,7 +32,7 @@ export function issueCsrfToken(): string {
 export function setCsrfCookie(res: HeaderCarrier, token: string): void {
   res.headers.append(
     'Set-Cookie',
-    `${CSRF_COOKIE_NAME}=${token}; Path=/; SameSite=Lax${env.NODE_ENV === 'production' ? '; Secure' : ''}`,
+    `${CSRF_COOKIE_NAME}=${token}; Path=/; SameSite=Lax${isCookieSecure() ? '; Secure' : ''}`,
   );
 }
 
@@ -42,7 +42,7 @@ export function setCsrfCookie(res: HeaderCarrier, token: string): void {
 export function clearCsrfCookie(res: HeaderCarrier): void {
   res.headers.append(
     'Set-Cookie',
-    `${CSRF_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0${env.NODE_ENV === 'production' ? '; Secure' : ''}`,
+    `${CSRF_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0${isCookieSecure() ? '; Secure' : ''}`,
   );
 }
 

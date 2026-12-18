@@ -5,6 +5,7 @@ import { validateSession } from '@/lib/auth/session';
 import { verifyCsrf } from '@/lib/auth/csrf';
 import { writeAudit } from '@/lib/audit/writer';
 import { apiError } from '@/lib/api/errors';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 import { performRestore, tempUploadPath, ensureUploadDirExists } from '@/lib/database/restore';
 import { getBinaryStatus, binariesReady } from '@/lib/database/binary-check';
 import { listBackups } from '@/lib/database/backup';
@@ -54,9 +55,11 @@ export async function POST(req: Request): Promise<Response> {
   const contentType = req.headers.get('content-type') ?? '';
   let source:
     | { kind: 'backup'; filename: string }
-    | { kind: 'upload'; absolutePath: string };
+    | { kind: 'upload'; absolutePath: string }
+    | null = null;
   let csrfToken: string | null = null;
   let confirm: string | null = null;
+  let uploadFile: File | null = null;
 
   if (contentType.includes('multipart/form-data')) {
     const form = await req.formData().catch(() => null);
@@ -70,12 +73,7 @@ export async function POST(req: Request): Promise<Response> {
     if (file.size > MAX_UPLOAD_BYTES) {
       return apiError('payload_too_large', `upload exceeds ${MAX_UPLOAD_BYTES} bytes`, {}, req);
     }
-    const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    await ensureUploadDirExists();
-    const dest = tempUploadPath(uploadId);
-    const buf = Buffer.from(await file.arrayBuffer());
-    await writeFile(dest, buf);
-    source = { kind: 'upload', absolutePath: dest };
+    uploadFile = file;
   } else {
     const body = (await req.json().catch(() => null)) as
       | { csrf?: unknown; mode?: unknown; filename?: unknown; confirm?: unknown }
@@ -106,9 +104,22 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
+  if (uploadFile) {
+    const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    await ensureUploadDirExists();
+    const dest = tempUploadPath(uploadId);
+    const buf = Buffer.from(await uploadFile.arrayBuffer());
+    await writeFile(dest, buf);
+    source = { kind: 'upload', absolutePath: dest };
+  }
+
+  if (!source) {
+    return apiError('bad_request', 'missing restore source', {}, req);
+  }
+
   try {
     const result = await performRestore({ source, actorUserId: user.id });
-    const fwd = req.headers.get('x-forwarded-for');
+    const ip = clientIpFromHeaders(req.headers);
     void writeAudit({
       action: 'database_restore',
       targetType: 'database',
@@ -119,7 +130,7 @@ export async function POST(req: Request): Promise<Response> {
         preRestoreBackup: result.preRestoreBackup,
       },
       actorUserId: user.id,
-      ...(fwd !== null && fwd !== '' ? { ip: fwd } : {}),
+      ...(ip !== 'unknown' ? { ip } : {}),
     });
 
     // For upload mode, clean up the temp file now that it's been

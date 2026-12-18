@@ -123,6 +123,6 @@ export const config = {
   // Note: Next.js middleware matcher does NOT support capturing groups
   // inside the negative lookahead. Use a single alternation per file.
   matcher: [
-    '/((?!_next|_next/static|_next/image|favicon.ico|api/setup/backfill).*)',
+    '/((?!_next|_next/static|_next/image|favicon.ico|api/setup/backfill|api/healthz).*)',
   ],
 };

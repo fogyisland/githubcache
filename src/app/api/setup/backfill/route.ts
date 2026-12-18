@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSetupStatus } from '@/lib/init/setup-status';
+import { isCookieSecure } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       value: '1',
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: isCookieSecure(),
       path: '/',
       maxAge: 60 * 60 * 24 * 365 * 10,
     });

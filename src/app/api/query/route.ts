@@ -6,8 +6,9 @@ import { lookupRepo, type QueryResult } from '@/lib/cache/lookup';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
 import { touchApiKeyLastUsedAt } from '@/lib/api-keys/last-used-throttle';
 import { recordRequest } from '@/lib/db/request-log';
-import { checkRateLimit } from '@/lib/rate-limit/bucket';
+import { checkRateLimit, checkDailyQuota } from '@/lib/rate-limit/bucket';
 import { apiError } from '@/lib/api/errors';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 
 export async function POST(req: Request): Promise<Response> {
   const start = Date.now();
@@ -35,6 +36,24 @@ export async function POST(req: Request): Promise<Response> {
           'Retry-After': String(rl.retryAfterSeconds),
           'X-RateLimit-Limit': String(rl.limit),
           'X-RateLimit-Remaining': String(Math.max(0, rl.limit - rl.count)),
+        },
+      },
+      req,
+    );
+  }
+
+  // 2b. Daily quota check per key
+  const dq = await checkDailyQuota(apiKey.id, apiKey.dailyQuota);
+  if (!dq.allowed) {
+    return apiError(
+      'rate_limited',
+      'daily quota exceeded',
+      {
+        details: { retryAfter: dq.retryAfterSeconds },
+        headers: {
+          'Retry-After': String(dq.retryAfterSeconds),
+          'X-RateLimit-Limit': String(dq.limit),
+          'X-RateLimit-Remaining': '0',
         },
       },
       req,
@@ -74,7 +93,7 @@ export async function POST(req: Request): Promise<Response> {
   // For multi-node batches, repoRequested captures only the first node's
   // original input.
   const firstNode = parsed.nodes[0];
-  const fwd = req.headers.get('x-forwarded-for');
+  const ip = clientIpFromHeaders(req.headers);
   void recordRequest({
     apiKeyId: apiKey.id,
     endpoint: '/api/query',
@@ -82,7 +101,7 @@ export async function POST(req: Request): Promise<Response> {
     cacheHit: summary.hit > 0 && summary.pending === 0 && summary.error === 0,
     durationMs: Date.now() - start,
     statusCode: 200,
-    ...(fwd !== null ? { ip: fwd ?? undefined } : {}),
+    ...(ip !== 'unknown' ? { ip } : {}),
   }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
 
   return response;

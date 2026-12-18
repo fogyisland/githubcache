@@ -28,7 +28,7 @@ export async function POST(req: Request): Promise<Response> {
     headers: req.headers,
     cookies: cookiesFromRequest(req),
   });
-  if (!user) {
+  if (!user || user.role !== 'admin') {
     return apiError('forbidden', 'forbidden', {}, req);
   }
   const raw = (await req.json().catch(() => null)) as unknown;

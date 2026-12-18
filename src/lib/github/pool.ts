@@ -41,6 +41,7 @@ interface GhcPoolGlobal {
   persistCounter: number;
   lastPersistAt: number;
   persistTimer: ReturnType<typeof setInterval> | null;
+  persistInFlight: Promise<void> | null;
   consecutive429s: number;
   consecutive429ByToken: Map<bigint, number>;
   shuttingDown: boolean;
@@ -54,6 +55,7 @@ function poolGlobal(): GhcPoolGlobal {
       persistCounter: 0,
       lastPersistAt: Date.now(),
       persistTimer: null,
+      persistInFlight: null,
       consecutive429s: 0,
       consecutive429ByToken: new Map(),
       shuttingDown: false,
@@ -279,32 +281,40 @@ export function nextAvailableAt(): Date | null {
   return s.earliestReset;
 }
 
-export async function persistQuota(): Promise<void> {
-  const dirty: PoolEntry[] = [];
-  for (const entry of pool.values()) {
-    if (entry.dirty) dirty.push(entry);
-  }
-  if (dirty.length === 0) {
+export function persistQuota(): Promise<void> {
+  const g = poolGlobal();
+  if (g.persistInFlight) return g.persistInFlight;
+
+  g.persistInFlight = (async () => {
+    const dirty: PoolEntry[] = [];
+    for (const entry of pool.values()) {
+      if (entry.dirty) dirty.push(entry);
+    }
+    if (dirty.length === 0) {
+      setPersistCounter(0);
+      setLastPersistAt(Date.now());
+      return;
+    }
+    for (const entry of dirty) {
+      try {
+        await updateTokenQuota(entry.id, {
+          requestsUsed: entry.requestsUsed,
+          resetAt: entry.resetAt,
+          lastUsedAt: entry.lastUsedAt,
+        });
+        entry.dirty = false;
+      } catch (e) {
+        logger.error({ err: e, tokenId: entry.id.toString() }, 'persist quota failed for token');
+        // Leave dirty=true so next persist retries
+      }
+    }
     setPersistCounter(0);
     setLastPersistAt(Date.now());
-    return;
-  }
-  // Single-flight: guard against concurrent persists
-  for (const entry of dirty) {
-    try {
-      await updateTokenQuota(entry.id, {
-        requestsUsed: entry.requestsUsed,
-        resetAt: entry.resetAt,
-        lastUsedAt: entry.lastUsedAt,
-      });
-      entry.dirty = false;
-    } catch (e) {
-      logger.error({ err: e, tokenId: entry.id.toString() }, 'persist quota failed for token');
-      // Leave dirty=true so next persist retries
-    }
-  }
-  setPersistCounter(0);
-  setLastPersistAt(Date.now());
+  })().finally(() => {
+    g.persistInFlight = null;
+  });
+
+  return g.persistInFlight;
 }
 
 export function getBackoff(): number {

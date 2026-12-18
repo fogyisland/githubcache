@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { createHash } from 'crypto';
 import { lookupRepo } from '@/lib/cache/lookup';
-import { checkApiKeyHourlyLimit } from '@/lib/rate-limit/bucket';
+import { checkApiKeyHourlyLimit, checkDailyQuota } from '@/lib/rate-limit/bucket';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
 import { touchApiKeyLastUsedAt } from '@/lib/api-keys/last-used-throttle';
 import { recordRequest, classifyError } from '@/lib/db/request-log';
@@ -68,6 +68,35 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
           'Retry-After': String(rl.retryAfterSeconds),
           'X-RateLimit-Limit': String(rl.limit),
           'X-RateLimit-Remaining': String(Math.max(0, rl.limit - rl.count)),
+        },
+      },
+      req,
+    );
+  }
+
+  // 2b. Daily quota check per key
+  const dq = await checkDailyQuota(apiKey.id, apiKey.dailyQuota);
+  if (!dq.allowed) {
+    void recordRequest({
+      endpoint: '/api/v1/repos/[owner]/[name]',
+      apiKeyId: apiKey.id,
+      repoRequested,
+      cacheHit: false,
+      durationMs: Date.now() - start,
+      statusCode: 429,
+      errorKind: classifyError(null, 429),
+      lastError: 'API key daily quota exceeded',
+      ...(ip !== 'unknown' ? { ip } : {}),
+    }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+    return apiError(
+      'rate_limited',
+      'daily quota exceeded',
+      {
+        details: { retryAfter: dq.retryAfterSeconds },
+        headers: {
+          'Retry-After': String(dq.retryAfterSeconds),
+          'X-RateLimit-Limit': String(dq.limit),
+          'X-RateLimit-Remaining': '0',
         },
       },
       req,

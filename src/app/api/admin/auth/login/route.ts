@@ -13,6 +13,7 @@ import { readTimezoneFromCookieHeader } from '@/lib/timezone/cookie';
 import { isTimezone } from '@/lib/timezone/registry';
 import { apiError } from '@/lib/api/errors';
 import { UserStatus } from '@/lib/db/users';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 
 const loginSchema = z.object({
   email: z.string().email().max(255),
@@ -58,8 +59,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // 2. Extract IP
-  const fwd = req.headers.get('x-forwarded-for');
-  const ip = fwd?.split(',')[0]?.trim() || 'unknown';
+  const ip = clientIpFromHeaders(req.headers);
 
   // 3. Throttle check (BEFORE body parse to avoid resource amplification)
   const throttle = recordLoginAttempt(ip);

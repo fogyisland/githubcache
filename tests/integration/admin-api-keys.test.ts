@@ -107,6 +107,7 @@ beforeAll(async () => {
     data: {
       email: OPERATOR_EMAIL,
       role: 'operator',
+      signupSource: 'invited',
       status: 0,
       passwordHash: await hashPassword(OPERATOR_PASSWORD),
     },

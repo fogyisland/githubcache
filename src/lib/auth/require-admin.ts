@@ -102,3 +102,15 @@ export async function requireAdminFromRequest(
   }
   return { ok: true, user: session.user };
 }
+
+/**
+ * Whether a user is allowed on the `/admin` surface and operator-level
+ * `/api/admin/*` endpoints. Self-registered users (`signupSource === 'self'`)
+ * receive `role = 'operator'` for `/account` access only and must never
+ * access `/admin` or `/api/admin/*` (e.g. self-approving API keys).
+ */
+export function isAdminPanelAllowed(
+  user: Pick<User, 'role' | 'signupSource'>,
+): boolean {
+  return user.role === 'admin' || user.signupSource === 'invited';
+}

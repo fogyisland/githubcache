@@ -4,6 +4,7 @@ import { writeAudit } from '@/lib/audit/writer';
 import { apiError } from '@/lib/api/errors';
 import { logger } from '@/lib/logger';
 import { UserStatus } from '@/lib/db/users';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 
 /** Required phrase — case-sensitive, exact. Protects against misclicks. */
 const CONFIRM_PHRASE = 'restart';
@@ -69,8 +70,8 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  const fwd = req.headers.get('x-forwarded-for');
-  const ip = fwd !== null && fwd !== '' ? fwd : undefined;
+  const clientIp = clientIpFromHeaders(req.headers);
+  const ip = clientIp !== 'unknown' ? clientIp : undefined;
 
   try {
     await writeAudit({

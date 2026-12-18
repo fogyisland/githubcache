@@ -116,3 +116,49 @@ describe('M35 env vars', () => {
     expect(env.REQUEST_LOG_RETENTION_DAYS).toBe(7);
   });
 });
+
+describe('boolean env vars', () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, originalEnv);
+  });
+
+  it('parses "false" and "0" as false for SCHEDULER_ENABLED and TRUST_PROXY', async () => {
+    process.env.SCHEDULER_ENABLED = 'false';
+    process.env.TRUST_PROXY = '0';
+    process.env.M27_READ_FROM_TABLES = 'false';
+    process.env.M27_REFRESH_BY_KIND = '0';
+    const { env } = await import('@/lib/config/env');
+    expect(env.SCHEDULER_ENABLED).toBe(false);
+    expect(env.TRUST_PROXY).toBe(false);
+    expect(env.M27_READ_FROM_TABLES).toBe(false);
+    expect(env.M27_REFRESH_BY_KIND).toBe(false);
+  });
+
+  it('rejects default SESSION_SECRET in production when DATABASE_URL is set', async () => {
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+    process.env.DATABASE_URL = 'mysql://u:p@localhost:3306/db';
+    delete process.env.SESSION_SECRET;
+    let captured: unknown = null;
+    try {
+      const mod = await import('@/lib/config/env');
+      void mod.env.SESSION_SECRET;
+    } catch (e: unknown) {
+      captured = e;
+    }
+    expect(captured).toBeInstanceOf(Error);
+    expect((captured as Error).message).toMatch(/SESSION_SECRET/);
+  });
+
+  it('parses COOKIE_SECURE override', async () => {
+    process.env.COOKIE_SECURE = 'false';
+    const { env } = await import('@/lib/config/env');
+    expect(env.COOKIE_SECURE).toBe(false);
+  });
+});

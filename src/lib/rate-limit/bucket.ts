@@ -3,6 +3,7 @@ import {
   windowStartFor,
   retryAfterSeconds,
 } from '@/lib/db/rate-limit';
+import { prisma } from '@/lib/db/client';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -51,4 +52,38 @@ export function checkApiKeyHourlyLimit(
   perHour: number,
 ): Promise<RateLimitResult> {
   return checkRateLimit(apiKeyId, perHour, ONE_HOUR_MS);
+}
+
+/**
+ * Per-API-key UTC daily quota check backed by `request_log`
+ * (`@@index([apiKeyId, createdAt])`). Counts non-429 requests since
+ * 00:00:00 UTC today; denies once `count >= dailyQuota`.
+ */
+export async function checkDailyQuota(
+  apiKeyId: bigint,
+  dailyQuota: number,
+): Promise<RateLimitResult> {
+  const now = new Date();
+  const startOfDayMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const nextDayMs = startOfDayMs + 24 * 60 * 60 * 1000;
+  const count = await prisma.requestLog.count({
+    where: {
+      apiKeyId,
+      statusCode: { not: 429 },
+      createdAt: { gte: new Date(startOfDayMs) },
+    },
+  });
+  const allowed = count < dailyQuota;
+  return {
+    allowed,
+    count,
+    limit: dailyQuota,
+    retryAfterSeconds: allowed
+      ? 0
+      : Math.max(1, Math.ceil((nextDayMs - now.getTime()) / 1000)),
+  };
 }

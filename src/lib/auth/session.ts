@@ -71,17 +71,21 @@ export async function createSession(
   return { id, expiresAt };
 }
 
+export function isCookieSecure(): boolean {
+  return env.COOKIE_SECURE ?? env.NODE_ENV === 'production';
+}
+
 export function setSessionCookie(res: HeaderCarrier, sessionId: string, expiresAt: Date): void {
   res.headers.append(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${sessionId}; Path=/; HttpOnly; SameSite=Lax; Expires=${expiresAt.toUTCString()}${env.NODE_ENV === 'production' ? '; Secure' : ''}`,
+    `${SESSION_COOKIE_NAME}=${sessionId}; Path=/; HttpOnly; SameSite=Lax; Expires=${expiresAt.toUTCString()}${isCookieSecure() ? '; Secure' : ''}`,
   );
 }
 
 export function clearSessionCookie(res: HeaderCarrier): void {
   res.headers.append(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${env.NODE_ENV === 'production' ? '; Secure' : ''}`,
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isCookieSecure() ? '; Secure' : ''}`,
   );
 }
 

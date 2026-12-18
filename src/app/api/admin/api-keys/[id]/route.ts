@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { cookiesFromRequest } from '@/lib/auth/cookies-from-request';
 import { validateSession } from '@/lib/auth/session';
+import { isAdminPanelAllowed } from '@/lib/auth/require-admin';
 import { verifyCsrf } from '@/lib/auth/csrf';
 import { getApiKeyById, updateApiKeyLimits } from '@/lib/db/api-keys';
 import { writeAudit } from '@/lib/audit/writer';
@@ -36,7 +37,7 @@ export async function PATCH(
   // Auth: admin OR operator (per spec §9.1)
   const cookies = cookiesFromRequest(req);
   const user = await validateSession({ headers: req.headers, cookies });
-  if (!user) {
+  if (!user || !isAdminPanelAllowed(user)) {
     return apiError('forbidden', 'forbidden', {}, req);
   }
 

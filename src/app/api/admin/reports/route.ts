@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookiesFromRequest } from '@/lib/auth/cookies-from-request';
 import { validateSession } from '@/lib/auth/session';
+import { isAdminPanelAllowed } from '@/lib/auth/require-admin';
 import {
   totalRequests,
   cacheHitRate,
@@ -28,7 +29,7 @@ import { apiError } from '@/lib/api/errors';
 export async function GET(req: Request): Promise<Response> {
   const cookies = cookiesFromRequest(req);
   const user = await validateSession({ headers: req.headers, cookies });
-  if (!user) {
+  if (!user || !isAdminPanelAllowed(user)) {
     return apiError('forbidden', 'forbidden', {}, req);
   }
 

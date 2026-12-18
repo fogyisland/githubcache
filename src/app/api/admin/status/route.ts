@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookiesFromRequest } from '@/lib/auth/cookies-from-request';
 import { validateSession } from '@/lib/auth/session';
+import { isAdminPanelAllowed } from '@/lib/auth/require-admin';
 import { readAdminVariantFromRequest } from '@/lib/admin/cookie';
 import { prisma } from '@/lib/db/client';
 import { isPaused } from '@/lib/scheduler/state';
@@ -29,6 +30,9 @@ export async function GET(req: Request): Promise<Response> {
   const user = await validateSession({ headers: req.headers, cookies });
   if (!user) {
     return apiError('unauthorized', 'unauthorized', {}, req);
+  }
+  if (!isAdminPanelAllowed(user)) {
+    return apiError('forbidden', 'forbidden', {}, req);
   }
 
   const variant = readAdminVariantFromRequest(req);

@@ -7,6 +7,7 @@ import { verifyCsrf } from '@/lib/auth/csrf';
 import { writeAudit } from '@/lib/audit/writer';
 import { apiError } from '@/lib/api/errors';
 import { env } from '@/lib/config/env';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 import { getBinaryStatus, binariesReady } from '@/lib/database/binary-check';
 import {
   createBackup,
@@ -82,14 +83,14 @@ export async function POST(req: Request): Promise<Response> {
 
   try {
     const result = await createBackup(env.DATABASE_URL!);
-    const fwd = req.headers.get('x-forwarded-for');
+    const ip = clientIpFromHeaders(req.headers);
     void writeAudit({
       action: 'database_backup',
       targetType: 'database',
       targetId: result.filename,
       metadata: { size: result.size },
       actorUserId: user.id,
-      ...(fwd !== null && fwd !== '' ? { ip: fwd } : {}),
+      ...(ip !== 'unknown' ? { ip } : {}),
     });
     return NextResponse.json({
       ok: true,

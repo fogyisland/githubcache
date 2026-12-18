@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { revokeKey } from '@/lib/api-keys/workflow';
 import { validateSession } from '@/lib/auth/session';
+import { isAdminPanelAllowed } from '@/lib/auth/require-admin';
+import { clientIpFromHeaders } from '@/lib/http/client-ip';
 import { logger } from '@/lib/logger';
 import { apiError } from '@/lib/api/errors';
 import { UserStatus } from '@/lib/db/users';
@@ -31,6 +33,9 @@ export async function POST(req: Request, { params }: Params): Promise<Response> 
   if (user.status !== UserStatus.Active) {
     return apiError('forbidden', 'account_disabled', {}, req);
   }
+  if (!isAdminPanelAllowed(user)) {
+    return apiError('forbidden', 'forbidden', {}, req);
+  }
 
   let id: bigint;
   try {
@@ -40,11 +45,11 @@ export async function POST(req: Request, { params }: Params): Promise<Response> 
   }
 
   try {
-    const fwd = req.headers.get('x-forwarded-for');
+    const ip = clientIpFromHeaders(req.headers);
     const row = await revokeKey({
       id,
       actorUserId: user.id,
-      ...(fwd !== null && fwd !== '' ? { ip: fwd } : {}),
+      ...(ip !== 'unknown' ? { ip } : {}),
     });
     return NextResponse.json({
       id: String(row.id),

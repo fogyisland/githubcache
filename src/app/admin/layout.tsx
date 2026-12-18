@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import type { ReactElement, ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
 import { validateSession } from '@/lib/auth/session';
+import { isAdminPanelAllowed } from '@/lib/auth/require-admin';
 import { LogoutButton } from '@/app/admin/logout-button';
 import { AdminModeSwitcher } from '@/app/_components/admin-mode-switcher';
 import { AdminClock } from '@/app/_components/admin-clock';
@@ -69,6 +70,9 @@ export default async function AdminLayout({
 
   if (!user) {
     redirect('/login');
+  }
+  if (!isAdminPanelAllowed(user)) {
+    redirect('/account');
   }
 
   const currentAdminVariant: AdminVariantId = isAdminVariant(
