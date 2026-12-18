@@ -69,18 +69,25 @@ export async function getDatabaseOverview(): Promise<DatabaseOverview> {
  */
 const MODEL_TO_TABLE: ReadonlyArray<{ model: string; table: string }> = [
   { model: 'Repository', table: 'repositories' },
+  { model: 'RepoRelease', table: 'repo_releases' },
+  { model: 'RepoBranch', table: 'repo_branches' },
   { model: 'User', table: 'users' },
   { model: 'ApiKey', table: 'api_keys' },
   { model: 'AuditLog', table: 'audit_log' },
   { model: 'RequestLog', table: 'request_log' },
   { model: 'GithubToken', table: 'github_tokens' },
   { model: 'RefreshJob', table: 'refresh_jobs' },
+  { model: 'GithubRequestEvent', table: 'github_request_events' },
   { model: 'Session', table: 'sessions' },
   { model: 'Invitation', table: 'invitations' },
   { model: 'RateLimitBucket', table: 'rate_limit_buckets' },
   { model: 'IpRateLimitBucket', table: 'ip_rate_limit_buckets' },
   { model: 'WebhookSubscription', table: 'webhook_subscriptions' },
   { model: 'WebhookDelivery', table: 'webhook_deliveries' },
+  { model: 'IngestionProvider', table: 'ingestion_providers' },
+  { model: 'EmailConfig', table: 'email_config' },
+  { model: 'EmailLog', table: 'email_log' },
+  { model: 'SystemSetting', table: 'system_settings' },
 ];
 
 export async function getTableStats(): Promise<TableStat[]> {
@@ -117,8 +124,9 @@ export async function getTableStats(): Promise<TableStat[]> {
   }
   for (const r of rows) {
     if (!seen.has(r.TABLE_NAME)) {
+      // Prisma's own migration history table is not a schema model.
       out.push({
-        model: '(unknown)',
+        model: r.TABLE_NAME === '_prisma_migrations' ? '(Prisma internal)' : '(unknown)',
         table: r.TABLE_NAME,
         rowCount: Number(r.TABLE_ROWS ?? 0n),
         bytes: Number(r.DATA_LENGTH + r.INDEX_LENGTH),

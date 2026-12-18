@@ -24,18 +24,26 @@ export interface TableDetail {
 
 const TARGET_TABLES = [
   'repositories',
+  'repo_releases',
+  'repo_branches',
   'users',
   'api_keys',
   'audit_log',
   'request_log',
   'github_tokens',
   'refresh_jobs',
+  'github_request_events',
   'sessions',
   'invitations',
   'rate_limit_buckets',
   'ip_rate_limit_buckets',
   'webhook_subscriptions',
   'webhook_deliveries',
+  'ingestion_providers',
+  'email_config',
+  'email_log',
+  'system_settings',
+  '_prisma_migrations',
 ] as const;
 
 /**

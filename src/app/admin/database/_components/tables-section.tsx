@@ -53,7 +53,7 @@ function formatBytes(n: number): string {
  * show the columns + indexes (sourced from information_schema). The
  * top-level stats column comes from getTableStats() (one
  * information_schema query) and the per-table detail is from
- * getTableDetails() (26 queries total). Passes both as props from
+ * getTableDetails() (two queries per table). Passes both as props from
  * the server component to keep this client surface focused on UI.
  */
 export function TablesSection({ stats, details }: Props): ReactElement {
