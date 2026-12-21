@@ -8,6 +8,7 @@ import { startPoolWatcher, stopPoolWatcher } from '@/lib/github/pool-watcher';
 import { startTokenHealthWatcher, stopTokenHealthWatcher } from '@/lib/github/token-health-watcher';
 import { startScheduler, stopScheduler } from '@/lib/scheduler';
 import { startupDatabaseChecks } from '@/lib/database/startup';
+import { attachNextUpgradeHandler } from '@/lib/server/upgrade-handler';
 
 // M28.bug17 — NODE_ENV is now set by `src/bootstrap.ts`, which runs
 // BEFORE this module is dynamically imported. ES module imports are
@@ -179,6 +180,16 @@ export async function bootServer(): Promise<ServerHandle> {
   const scheduler = dbReady ? startScheduler() : { stop: () => undefined };
 
   const server = createServer((req, res) => handle(req, res));
+  // M42 — dev-mode hot reload needs Next's WebSocket upgrade handler. Without
+  // it the client bundle aborts with "Module is not available (weak
+  // dependency)" and React never hydrates, so every client component stays
+  // inert (the login form falls back to a native POST, the switches do
+  // nothing). Production has no HMR client, so this only matters in dev.
+  if (!attachNextUpgradeHandler(server, app)) {
+    logger.warn(
+      'Next did not expose an upgrade handler — dev hot reload (and therefore client hydration) may be broken',
+    );
+  }
   // M39 — EADDRINUSE retry instead of a hard crash: survives process
   // managers that start the replacement before the old process has
   // released the port (宝塔 stop→start race).
