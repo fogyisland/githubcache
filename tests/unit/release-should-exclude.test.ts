@@ -86,6 +86,22 @@ describe('release.ts shouldExclude() — secret + backup files', () => {
     expect(shouldExclude('.env.local', 'src')).toBe(true);
   });
 
+  it('excludes the root `verify.ts` but ships a same-named production module', () => {
+    // M42 regression: `verify.ts` used to sit in EXCLUDE_FILES, which is
+    // matched by NAME at any depth — that silently stripped
+    // `src/lib/api-keys/verify.ts` from the artifact (same shape as the
+    // M32.7.5 `test/` and M30.9 `reports/` incidents).
+    expect(shouldExclude('verify.ts', '')).toBe(true);
+    expect(shouldExclude('verify.ts', 'src/lib/api-keys')).toBe(false);
+    expect(shouldExclude('verify.ts', 'src/lib')).toBe(false);
+  });
+
+  it('excludes the root `.gitignore` / `CLAUDE.md` but not nested copies', () => {
+    expect(shouldExclude('.gitignore', '')).toBe(true);
+    expect(shouldExclude('CLAUDE.md', '')).toBe(true);
+    expect(shouldExclude('CLAUDE.md', 'docs')).toBe(false);
+  });
+
   it('excludes `.bak` and `.bak.<suffix>` backups', () => {
     expect(shouldExclude('package.json.bak', '')).toBe(true);
     expect(shouldExclude('package.json.bak.up-init', '')).toBe(true);

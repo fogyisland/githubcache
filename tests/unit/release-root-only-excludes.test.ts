@@ -163,7 +163,7 @@ describe('release.ts path-aware excludes (M32.7.5 + M32.7.6)', () => {
     expect(excludeMatch![1]).toMatch(/['"]patches['"]/);
   });
 
-  it('declares `.gitignore` and `CLAUDE.md` in EXCLUDE_FILES (M34.x)', () => {
+  it('declares `.gitignore` and `CLAUDE.md` in ROOT_ONLY_EXCLUDE_FILES (M42)', () => {
     // Background: these are dev-only reference files that have no
     // meaning for the recipient running the app in production:
     //
@@ -174,14 +174,24 @@ describe('release.ts path-aware excludes (M32.7.5 + M32.7.6)', () => {
     //                Claude Code and other AI assistants"). The
     //                recipient is not an AI assistant; shipping it is
     //                confusing and leaks project-private decisions.
+    //
+    // M42: they moved from EXCLUDE_FILES (matched by NAME at any depth)
+    // to ROOT_ONLY_EXCLUDE_FILES, because a global name match strips
+    // same-named production modules from the artifact — exactly what
+    // happened to `src/lib/api-keys/verify.ts`.
     const src = readReleaseSource();
 
-    const excludeFilesMatch = src.match(
-      /const EXCLUDE_FILES\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
+    const rootOnlyFilesMatch = src.match(
+      /const ROOT_ONLY_EXCLUDE_FILES\s*=\s*new Set\(\[([\s\S]*?)\]\)/,
     );
-    expect(excludeFilesMatch, 'EXCLUDE_FILES literal not found').toBeTruthy();
-    expect(excludeFilesMatch![1]).toMatch(/['"]\.gitignore['"]/);
-    expect(excludeFilesMatch![1]).toMatch(/['"]CLAUDE\.md['"]/);
+    expect(rootOnlyFilesMatch, 'ROOT_ONLY_EXCLUDE_FILES literal not found').toBeTruthy();
+    expect(rootOnlyFilesMatch![1]).toMatch(/['"]\.gitignore['"]/);
+    expect(rootOnlyFilesMatch![1]).toMatch(/['"]CLAUDE\.md['"]/);
+
+    // And the shouldExclude() short-circuit must exist for the new set.
+    expect(src).toMatch(
+      /ROOT_ONLY_EXCLUDE_FILES\.has\(name\)\s*&&\s*parts\.length\s*===\s*0/,
+    );
   });
 
   it('declares `UP` in BOTH EXCLUDE_DIRS and ROOT_ONLY_EXCLUDE_DIRS (M40.1)', () => {

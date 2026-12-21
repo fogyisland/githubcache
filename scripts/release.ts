@@ -173,7 +173,21 @@ const EXCLUDE_FILES = new Set([
   '.env.test',
   '.env.tmp',
   'tsconfig.tsbuildinfo',
-  'verify.ts',
+]);
+
+/**
+ * Files that must be excluded, but ONLY at the repo root.
+ *
+ * M42 — `verify.ts` used to live in EXCLUDE_FILES, which is matched by
+ * NAME at ANY depth. That silently stripped `src/lib/api-keys/verify.ts`
+ * from the artifact (same failure shape as the M32.7.5 `test/` and the
+ * M30.9 `reports/` regressions): the root `verify.ts` is a dev scratch
+ * file, but a production module that happens to share the name must ship.
+ *
+ * The `.env*` entries above deliberately stay global — a credential-shaped
+ * file must never ship from any depth.
+ */
+const ROOT_ONLY_EXCLUDE_FILES = new Set([
   // M34.x — dev-only reference files. The recipient runs the app, they
   // don't need to know how to build/test it locally or read the AI
   // assistant's project guide.
@@ -184,6 +198,7 @@ const EXCLUDE_FILES = new Set([
   //                Code and other AI assistants"). Shipping it to a
   //                recipient who is not an AI assistant is at best
   //                confusing and at worst leaks project-private decisions.
+  'verify.ts',
   '.gitignore',
   'CLAUDE.md',
 ]);
@@ -297,6 +312,11 @@ const SCRIPT_EXCLUDE = new Set([
   // M38 smoke — dev-only Playwright smoke for /admin/system-settings,
   // not needed on a deploy target.
   '_m38-smoke-playwright.mjs',
+  // M42 — dev-only browser smoke for the admin surfaces (logs in through
+  // the real form, then checks /admin + /admin/access). It needs a local
+  // dev server and a seeded admin account, so it has no place on a
+  // deploy target.
+  '_smoke-admin-access.mjs',
   // one-shot prod-sync SQL the recipient doesn't need on first deploy —
   // they would only use these if migrating from an older version, and
   // we ship a release note per-version explaining when to run them.
@@ -343,6 +363,10 @@ export function shouldExclude(name: string, prefix: string): boolean {
   // "Module not found: @/lib/reports/ingestion" etc.
   if (EXCLUDE_DIRS.has(name) && ROOT_ONLY_EXCLUDE_DIRS.has(name) && parts.length === 0) return true;
   if (EXCLUDE_DIRS.has(name) && !ROOT_ONLY_EXCLUDE_DIRS.has(name)) return true;
+  // M42 — root-only files (`verify.ts`, `.gitignore`, `CLAUDE.md`): the
+  // root copy is dev-only, a same-named module deeper in the tree is
+  // production code and MUST ship.
+  if (ROOT_ONLY_EXCLUDE_FILES.has(name) && parts.length === 0) return true;
   if (EXCLUDE_FILES.has(name)) return true;
   // M40.1 — match the ROOT-LEVEL `scripts/` dir via the relative path
   // parts, not `absPath.includes('\\scripts\\')`. That old check only
