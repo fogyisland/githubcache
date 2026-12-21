@@ -21,3 +21,15 @@ patches/
 test-results/
 playwright-report/
 playwright/.cache/
+# Operator artifacts that must never enter the repo:
+#  - backups/ is BACKUP_DIR (src/lib/config/env.ts) and holds mysqldump|gzip
+#    archives containing user password hashes + webhook secrets.
+#  - reports/ holds ad-hoc smoke captures.
+#  - *.bak / *.bak.* are one-shot .env / package.json copies written by the
+#    init and e2e scripts; the .env ones carry real credentials.
+# All of these are root-anchored / extension-scoped on purpose so tracked
+# source dirs (src/app/admin/reports, src/app/admin/database) stay visible.
+/backups/
+/reports/
+*.bak
+*.bak.*
