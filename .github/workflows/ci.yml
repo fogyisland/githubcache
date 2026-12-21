@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # M42 — this repo's default branch is `master` (origin/HEAD -> origin/master).
+    # The workflow only watched `main`, so CI had never run on any push.
+    # `main` stays in the list in case the branch is renamed later.
+    branches: [master, main]
   pull_request:
-    branches: [main]
+    branches: [master, main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
