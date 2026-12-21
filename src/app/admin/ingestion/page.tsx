@@ -40,8 +40,15 @@ export default async function AdminIngestionPage({
 
   const userTz = await resolveRequestTimezone({ dbValue: user.timezone });
 
-  const limit = Math.min(PAGE_SIZE_MAX, Math.max(1, Number(sp.limit ?? PAGE_SIZE_DEFAULT)));
-  const offset = Math.max(0, Number(sp.offset ?? 0));
+  // `?limit=abc` / `?offset=abc` parse to NaN, and Prisma rejects NaN
+  // skip/take with PrismaClientValidationError (HTTP 500). Fall back to the
+  // defaults instead of crashing the page.
+  const rawLimit = Number(sp.limit ?? PAGE_SIZE_DEFAULT);
+  const rawOffset = Number(sp.offset ?? 0);
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(PAGE_SIZE_MAX, Math.max(1, rawLimit))
+    : PAGE_SIZE_DEFAULT;
+  const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
 
   const now = new Date();
   const from = new Date(now.getTime() - 60 * 60 * 1000); // last 1h for done/failed KPIs
