@@ -79,6 +79,14 @@ import { prisma } from '@/lib/db/client';
 
 // Tables we care about — these were the 3 affected on 2026-09-07.
 // Extend if a new table gets the silent-rebuild treatment.
+//
+// M42 — the list had drifted behind the schema: `request_log` (M35),
+// `github_request_events` (M32.7.6) and `system_settings` (M38) were
+// never added, so the boot drift check reported "17/17 healthy" on a
+// database that was missing `system_settings` — every page render then
+// logged a Prisma error. `tests/unit/drift-check-table-list.test.ts` now
+// pins the list against every `@@map` in prisma/schema.prisma, so a new
+// model cannot be added without being covered here.
 export const DRIFT_CHECK_TABLES = [
   'users',
   'repositories',
@@ -97,6 +105,9 @@ export const DRIFT_CHECK_TABLES = [
   'email_config',
   'repo_releases',
   'repo_branches',
+  'request_log',
+  'github_request_events',
+  'system_settings',
 ] as const;
 
 const DEFAULT_GRACE_MIN = 5;

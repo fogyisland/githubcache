@@ -115,6 +115,11 @@ const EXPECTED_TABLES = [
   'email_config',
   'repo_releases',
   'repo_branches',
+  // M42 — these three were missing from the drift list, which let a
+  // database without `system_settings` pass the boot check.
+  'request_log',
+  'github_request_events',
+  'system_settings',
 ] as const;
 
 describe('drift-check timezone handling (M40)', () => {
