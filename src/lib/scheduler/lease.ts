@@ -4,12 +4,29 @@ import { prisma } from '@/lib/db/client';
 const LOCK_DURATION_MS = 5 * 60_000; // 5 minutes — matches M5.4's expected refresh duration
 
 /**
- * Claims up to `batchSize` pending refresh jobs in priority order.
+ * A row is "lease-free" (orphanable) when it holds NO live lease:
+ *   locked_until IS NULL  → never leased, or the lease was cleared
+ *   locked_until < now    → the lease expired (worker died mid-flight)
+ *
+ * M42 — `in_progress` rows with no live lease are orphaned work and MUST be
+ * reclaimable. Before this fix `claimBatch()` only ever selected
+ * `status = 'pending'`, so any job that was claimed and then lost (process
+ * kill, deploy, OOM) stayed `in_progress` FOREVER: the lease column was
+ * written but never read. Production showed 770 rows stuck in `in_progress`
+ * that the scheduler could never drain.
+ *
+ * The lease is now what decides ownership, not the status column alone:
+ *   - a live lease  → another worker owns it, don't touch it
+ *   - no live lease → nobody owns it, safe to (re)claim
+ */
+
+/**
+ * Claims up to `batchSize` refresh jobs in priority order.
  *
  * Selection criteria:
- * - status = 'pending'
- * - scheduled_for <= now
- * - locked_until IS NULL OR locked_until < now (lease expired or never locked)
+ * - status = 'pending' AND scheduled_for <= now        (fresh work)
+ * - status = 'in_progress' AND no live lease            (orphaned work — M42)
+ * - AND locked_until IS NULL OR locked_until < now      (no live lease)
  *
  * Uses `FOR UPDATE` to acquire row locks within the transaction.
  *
@@ -36,8 +53,7 @@ const LOCK_DURATION_MS = 5 * 60_000; // 5 minutes — matches M5.4's expected re
  *
  * Returns the claimed jobs (without joining Repository — callers look up the
  * Repository by owner/name via findRepoByCanonical).
- */
-export async function claimBatch(batchSize: number): Promise<RefreshJob[]> {
+ */export async function claimBatch(batchSize: number): Promise<RefreshJob[]> {
   return prisma.$transaction(async (tx) => {
     // M31.1 — drop `repository_id` from the SELECT list. M31 made
     // repository_id nullable (and dropped the FK to repositories), so
@@ -50,9 +66,11 @@ export async function claimBatch(batchSize: number): Promise<RefreshJob[]> {
     // explicit: "give me the ids I'm about to lock".
     const rows = await tx.$queryRaw<Array<{ id: bigint }>>`
       SELECT id FROM refresh_jobs
-      WHERE status = 'pending'
-        AND scheduled_for <= UTC_TIMESTAMP(6)
-        AND (locked_until IS NULL OR locked_until < UTC_TIMESTAMP(6))
+      WHERE (locked_until IS NULL OR locked_until < UTC_TIMESTAMP(6))
+        AND (
+              (status = 'pending' AND scheduled_for <= UTC_TIMESTAMP(6))
+           OR status = 'in_progress'
+        )
       ORDER BY priority ASC, scheduled_for ASC
       LIMIT ${batchSize}
       FOR UPDATE
@@ -75,4 +93,38 @@ export async function claimBatch(batchSize: number): Promise<RefreshJob[]> {
       orderBy: [{ priority: 'asc' }, { scheduledFor: 'asc' }],
     });
   });
+}
+
+/**
+ * M42 — boot-time recovery of orphaned `in_progress` jobs.
+ *
+ * When the process restarts, every `in_progress` row left behind by the
+ * previous process is an orphan: the worker that owned it is gone, and
+ * without this the row would sit in `in_progress` forever (the old
+ * `claimBatch()` only ever selected `status = 'pending'`).
+ *
+ * Rows whose lease is still live are left untouched — another instance may
+ * genuinely own them (e.g. two processes against the same DB). Rows with
+ * no live lease are reset to `pending` with `scheduled_for = now` so the
+ * scheduler picks them up on the next tick.
+ *
+ * `attempts` is deliberately NOT reset: a job that keeps killing the worker
+ * should still hit refresh-one's `attempts >= 5` escalation and go terminal.
+ *
+ * Returns the number of recovered rows.
+ */
+export async function recoverOrphanedInProgressJobs(): Promise<number> {
+  const now = new Date();
+  const result = await prisma.refreshJob.updateMany({
+    where: {
+      status: 'in_progress',
+      OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }],
+    },
+    data: {
+      status: 'pending',
+      lockedUntil: null,
+      scheduledFor: now,
+    },
+  });
+  return result.count;
 }

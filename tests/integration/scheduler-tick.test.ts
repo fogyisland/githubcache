@@ -270,15 +270,39 @@ describe('runTick', () => {
     expect(updated?.lockedUntil).toBeNull();
   });
 
-  it('does not double-process in_progress jobs (lease respected)', async () => {
+  it('does not double-process in_progress jobs whose lease is still live', async () => {
     pickQueue.fill(12);
     server.use(...ghOk('tick-repo'));
-    const job = await makePending({ status: 'in_progress' });
+    // M42 — ownership is decided by the LEASE, not by the status column.
+    // A job another worker still holds (lease valid for another 4 minutes)
+    // must not be touched.
+    const job = await makePending({
+      status: 'in_progress',
+      lockedUntil: new Date(Date.now() + 4 * 60_000),
+    });
     await runTick();
 
     const updated = await prisma.refreshJob.findUnique({ where: { id: job.id } });
     // In-progress job should still be in_progress (not re-claimed)
     expect(updated?.status).toBe('in_progress');
+    expect(updated?.attempts).toBe(0);
+  });
+
+  it('reclaims in_progress jobs orphaned by a dead worker (no live lease)', async () => {
+    pickQueue.fill(12);
+    server.use(...ghOk('tick-repo'));
+    // M42 — a claim that never finished (process killed mid-fetch) leaves
+    // the row `in_progress` with a stale lease. The tick must pick it up
+    // again instead of letting it rot forever.
+    const job = await makePending({
+      status: 'in_progress',
+      lockedUntil: new Date(Date.now() - 60_000),
+    });
+    await runTick();
+
+    const updated = await prisma.refreshJob.findUnique({ where: { id: job.id } });
+    expect(updated?.status).toBe('done');
+    expect(updated?.attempts).toBeGreaterThanOrEqual(1);
   });
 
   it('respects SCHEDULER_BATCH_SIZE (does not claim more than batch)', { timeout: 30_000 }, async () => {

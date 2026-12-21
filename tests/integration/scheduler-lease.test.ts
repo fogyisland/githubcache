@@ -85,8 +85,39 @@ describe('claimBatch', () => {
     expect(claimed).toEqual([]);
   });
 
-  it('does not claim in_progress jobs', async () => {
-    await makeJob({ status: 'in_progress' });
+  it('reclaims in_progress jobs whose lease has expired (orphaned work)', async () => {
+    // M42 — a job claimed by a worker that then died stays `in_progress`
+    // with a stale lease. Before this fix the claim path only selected
+    // `status = 'pending'`, so the row was stuck forever (production had
+    // 770 rows in this state).
+    const j = await makeJob({
+      status: 'in_progress',
+      lockedUntil: new Date(Date.now() - 60_000),
+    });
+    const claimed = (await claimBatch(10)).filter((c) => c.repositoryId === repo.id);
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0]!.id).toBe(j.id);
+    // The lease is refreshed and the attempt counter advances.
+    expect(claimed[0]!.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    expect(claimed[0]!.attempts).toBe(1);
+  });
+
+  it('reclaims in_progress jobs that carry no lease at all', async () => {
+    // A row that is `in_progress` with lockedUntil=NULL is owned by nobody:
+    // only the claim path writes `in_progress`, and it always writes a
+    // lease. NULL therefore means an orphan (partial write / legacy row).
+    await makeJob({ status: 'in_progress', lockedUntil: null });
+    const claimed = (await claimBatch(10)).filter((c) => c.repositoryId === repo.id);
+    expect(claimed).toHaveLength(1);
+  });
+
+  it('does not claim in_progress jobs whose lease is still live', async () => {
+    // The safety property: a job another worker is actively processing
+    // (lease valid for another 5 minutes) must never be double-processed.
+    await makeJob({
+      status: 'in_progress',
+      lockedUntil: new Date(Date.now() + 4 * 60_000),
+    });
     const claimed = (await claimBatch(10)).filter((c) => c.repositoryId === repo.id);
     expect(claimed).toEqual([]);
   });

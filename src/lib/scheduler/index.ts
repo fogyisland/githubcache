@@ -1,6 +1,7 @@
 import { logger } from '@/lib/logger';
 import { env } from '@/lib/config/env';
 import { runTick } from './tick';
+import { recoverOrphanedInProgressJobs } from './lease';
 import { coreSweep, releasesSweep, branchesSweep } from './sweep';
 import { runWorkerTick } from '@/lib/webhooks/worker';
 import { runDailyReportTick } from './cron-daily-report';
@@ -59,6 +60,24 @@ export function startScheduler(): SchedulerHandle {
     activeHandle = { stop: () => { /* noop */ } };
     return activeHandle;
   }
+
+  // M42 — recover jobs orphaned by a previous process. A deploy / crash
+  // leaves the in-flight rows in `in_progress` with no live lease; without
+  // this they would never be picked up again (the claim path used to
+  // select `status = 'pending'` only). Fire-and-forget so a slow DB never
+  // delays the scheduler start — the first tick re-checks anyway.
+  recoverOrphanedInProgressJobs()
+    .then((count) => {
+      if (count > 0) {
+        logger.warn(
+          { count },
+          'recovered orphaned in_progress refresh jobs from a previous process',
+        );
+      }
+    })
+    .catch((e: unknown) => {
+      logger.error({ err: e }, 'failed to recover orphaned in_progress refresh jobs');
+    });
 
   // M22.2 — the refresh-tick interval lives in `./refresh-tick` so it can be
   // fully clearInterval'd during rate-limit auto-pause. Inject the runTick
