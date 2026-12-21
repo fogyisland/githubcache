@@ -282,7 +282,12 @@ const SCRIPT_EXCLUDE = new Set([
   'seed-token.mjs',
   'load-100.mjs',
   'delete-flat-fix-fixtures.mjs',
-  'install-status-trigger.mjs',
+  // M42 — NOT excluded: `install-status-trigger.mjs` creates the
+  // `users_status_audit` trigger, which Prisma migrations cannot create
+  // (BEGIN...END bodies). A fresh recipient MUST be able to run it after
+  // `prisma migrate deploy`, otherwise the shadow-audit protection
+  // (M31.x.b) is silently absent in production. It sat in SCRIPT_EXCLUDE
+  // and was therefore missing from every artifact since M31.x.b.
   'audit-admin.mjs',
   'add-token.mjs',
   // M32.7.8 — one-shot probes / scratch / repro / test scripts that

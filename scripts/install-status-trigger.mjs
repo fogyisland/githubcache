@@ -22,9 +22,13 @@
 
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
-import { PrismaClient } from '@prisma/client';
+import mysql from 'mysql2/promise';
 
 function loadDbUrl() {
+  // M42 — CI (and any caller that exports DATABASE_URL itself) has no .env
+  // file. Prefer the environment, fall back to .env.
+  const fromEnv = process.env.DATABASE_URL;
+  if (fromEnv && fromEnv.trim() !== '') return fromEnv.trim();
   try {
     const content = readFileSync('.env', 'utf8');
     const m = /^DATABASE_URL=(.+)$/m.exec(content);
@@ -55,17 +59,26 @@ END
 `;
 
 const url = loadDbUrl();
-const prisma = new PrismaClient({ datasources: { db: { url } } });
+
+// M42 — this used to go through Prisma's `$executeRawUnsafe`, which sends
+// the statement over the PREPARED-statement protocol. MySQL rejects
+// CREATE TRIGGER there with error 1295 ("This command is not supported in
+// the prepared statement protocol yet"), so the installer never actually
+// installed anything. The mysql2 driver sends the statement as a plain
+// COM_QUERY, which the server parses as one CREATE TRIGGER with a
+// BEGIN..END body (no DELIMITER needed — that is a mysql-CLI concept).
+const conn = await mysql.createConnection({
+  uri: url,
+  multipleStatements: true,
+});
 
 try {
-  // mysql2 escape hatch — Prisma client doesn't expose multi-statement raw,
-  // so we use $queryRawUnsafe which the underlying driver forwards verbatim.
-  await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS users_status_audit');
-  await prisma.$executeRawUnsafe(TRIGGER_SQL);
+  await conn.query('DROP TRIGGER IF EXISTS users_status_audit');
+  await conn.query(TRIGGER_SQL);
   console.log('OK: users_status_audit trigger installed');
 } catch (e) {
   console.error('FAILED:', e instanceof Error ? e.message : String(e));
   process.exit(1);
 } finally {
-  await prisma.$disconnect();
+  await conn.end();
 }

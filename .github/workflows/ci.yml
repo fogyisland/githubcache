@@ -74,8 +74,15 @@ jobs:
         run: npx prisma generate
         env:
           DATABASE_URL: mysql://test:testpw@127.0.0.1:3306/githubcache_test
-      - name: Run migrations
-        run: npx prisma migrate deploy
+      - name: Provision the test schema
+        # M42 — `prisma migrate deploy` CANNOT build this schema from zero:
+        # the 1.0 baseline tables were created with `prisma db push`, so the
+        # migration history only holds incremental ALTERs and the first
+        # migration dies with "Table 'api_keys' doesn't exist" (MySQL 1146).
+        # The provisioning script does db push + migrate resolve --applied
+        # for every migration + installs the users_status_audit trigger
+        # (which Prisma migrations cannot create).
+        run: node scripts/provision-test-db.mjs
         env:
           DATABASE_URL: mysql://test:testpw@127.0.0.1:3306/githubcache_test
       - run: npx vitest run tests/integration/
@@ -114,8 +121,10 @@ jobs:
         run: npx prisma generate
         env:
           DATABASE_URL: mysql://test:testpw@127.0.0.1:3306/githubcache_test
-      - name: Run migrations
-        run: npx prisma migrate deploy
+      - name: Provision the test schema
+        # Same reason as the integration job: `migrate deploy` cannot build
+        # this schema from zero (see the note there).
+        run: node scripts/provision-test-db.mjs
         env:
           DATABASE_URL: mysql://test:testpw@127.0.0.1:3306/githubcache_test
       - run: npm run build
