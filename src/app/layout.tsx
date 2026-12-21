@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import './globals.css';
 import { SiteHeader } from '@/app/_components/site-header';
 import { WebVitalsErrorShield } from '@/app/_components/web-vitals-error-shield';
+import { ChunkLoadRecovery } from '@/app/_components/chunk-load-recovery';
 import { readThemeFromCookieHeader } from '@/lib/theme/cookie';
 import { readLangFromCookieHeader } from '@/lib/lang/cookie';
 import { resolveLocale } from '@/lib/lang/registry';
@@ -108,6 +109,7 @@ export default async function RootLayout({
     >
       <body className="min-h-screen font-sans antialiased">
         <WebVitalsErrorShield />
+        <ChunkLoadRecovery />
         <NextIntlClientProvider locale={locale} messages={messages}>
           <SiteHeader />
           {children}

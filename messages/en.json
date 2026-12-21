@@ -2923,7 +2923,10 @@
       "digest": "Reference ID: {digest}",
       "retry": "Try again",
       "backHome": "Back to home",
-      "backAdmin": "Back to dashboard"
+      "backAdmin": "Back to dashboard",
+      "chunkTitle": "This page has been updated",
+      "chunkDescription": "A cached script chunk is out of date. Reload the page to load the latest version.",
+      "reload": "Reload page"
     }
   }
 }

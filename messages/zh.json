@@ -2923,7 +2923,10 @@
       "digest": "错误追踪码：{digest}",
       "retry": "重试",
       "backHome": "返回首页",
-      "backAdmin": "返回控制台"
+      "backAdmin": "返回控制台",
+      "chunkTitle": "页面资源已更新，请刷新",
+      "chunkDescription": "检测到旧版资源缓存失效，刷新页面即可加载最新版本。",
+      "reload": "刷新页面"
     }
   }
 }

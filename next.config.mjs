@@ -28,6 +28,28 @@ const nextConfig = {
     ];
     return config;
   },
+  /**
+   * Long-term immutable caching for content-hashed Next.js chunks avoids
+   * repeated revalidation, while admin HTML is never cached so a deploy
+   * cannot leave a browser referencing removed chunk hashes (the
+   * ChunkLoadError / ERR_CACHE_READ_FAILURE failure mode).
+   */
+  async headers() {
+    return [
+      {
+        source: '/_next/static/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        ],
+      },
+      {
+        source: '/admin/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, must-revalidate' },
+        ],
+      },
+    ];
+  },
 };
 
 export default withNextIntl(nextConfig);
