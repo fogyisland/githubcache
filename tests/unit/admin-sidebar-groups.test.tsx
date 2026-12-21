@@ -16,6 +16,7 @@ vi.mock('next-intl', () => ({
       'admin.shell': {
         sidebarAria: 'Admin sections',
         'sections.dashboard': 'Dashboard',
+        'sections.access': 'Access overview',
         'sections.users': 'Users',
         'sections.api-keys': 'API Keys',
         'sections.github-tokens': 'GitHub Tokens',

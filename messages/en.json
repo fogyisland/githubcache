@@ -137,7 +137,8 @@
         "import": "Import",
         "about": "About",
         "ingestion-report": "Ingestion report",
-        "system-settings": "System settings"
+        "system-settings": "System settings",
+        "access": "Access overview"
       },
       "groups": {
         "overview": {
@@ -942,7 +943,7 @@
         "doneHeading": "Done (last 24h)",
         "failedHeading": "Failed (last 24h)",
         "empty": "No jobs in this section.",
-      "showingCapped": "Showing the first {shown} of {total}.",
+        "showingCapped": "Showing the first {shown} of {total}.",
         "dash": "—",
         "column": {
           "id": "Job ID",
@@ -1079,7 +1080,12 @@
           "repo": "Repo",
           "cache": "Cache",
           "latency": "Latency",
-          "status": "Status"
+          "status": "Status",
+          "ip": "Source IP"
+        },
+        "items": {
+          "hit": "hit",
+          "miss": "miss"
         }
       }
     },
@@ -1642,6 +1648,109 @@
       "saving": "Saving…",
       "saved": "{count, plural, =0 {No changes saved} =1 {Saved 1 setting} other {Saved # settings}}",
       "saveFailed": "Save failed: {error}"
+    },
+    "access": {
+      "title": "Access log & overview",
+      "description": "Overview of source IPs, submitted repositories, hit/miss outcomes and per-dimension traffic with window navigation and paginated logs.",
+      "breadcrumb": {
+        "admin": "Admin",
+        "access": "Access overview"
+      },
+      "window": {
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days",
+        "30d": "Last 30 days"
+      },
+      "kpi": {
+        "totalRequests": "Total accesses",
+        "uniqueIps": "Source IPs",
+        "cacheHitRate": "Hit rate",
+        "avgLatency": "Avg latency",
+        "errors": "Errors",
+        "authenticated": "Authenticated",
+        "anonymous": "Anonymous"
+      },
+      "charts": {
+        "sourceIp": "Access source IP share",
+        "sourceChannel": "Request endpoint share",
+        "hitMiss": "Hit vs miss",
+        "trend": "Access trend",
+        "empty": "No access data in this window.",
+        "items": "{count} requests",
+        "hits": "Hit",
+        "misses": "Miss"
+      },
+      "unknownSource": "Unknown source",
+      "otherSource": "Other",
+      "ips": {
+        "heading": "Top source IPs",
+        "empty": "No source IP data in this window.",
+        "column": {
+          "source": "Source IP",
+          "requests": "Requests",
+          "hitRate": "Hit rate",
+          "lastSeen": "Last seen"
+        }
+      },
+      "endpoints": {
+        "heading": "By source endpoint",
+        "empty": "No endpoint data in this window.",
+        "column": {
+          "endpoint": "Endpoint",
+          "requests": "Requests",
+          "hitRate": "Hit rate",
+          "errors": "Errors",
+          "avgLatency": "Avg latency"
+        }
+      },
+      "repos": {
+        "heading": "Top accessed repositories",
+        "empty": "No repository accesses in this window.",
+        "column": {
+          "repo": "Repository",
+          "requests": "Requests",
+          "hitRate": "Hit rate",
+          "lastSeen": "Last seen"
+        }
+      },
+      "logs": {
+        "heading": "Access log",
+        "empty": "No access logs in this window.",
+        "anonymous": "anonymous",
+        "hit": "hit",
+        "miss": "miss",
+        "dash": "—",
+        "column": {
+          "when": "When",
+          "ip": "Source IP",
+          "endpoint": "Endpoint",
+          "key": "Key",
+          "repo": "Repository",
+          "cache": "Hit",
+          "latency": "Latency",
+          "status": "Status",
+          "errorKind": "Error kind"
+        },
+        "errorKind": {
+          "github_not_found": "GitHub not found",
+          "github_forbidden": "GitHub forbidden",
+          "github_rate_limited": "GitHub rate limited",
+          "github_server_error": "GitHub server error",
+          "github_timeout": "GitHub timeout",
+          "no_tokens": "No tokens",
+          "token_invalid": "Invalid token",
+          "prisma_write": "Prisma write failed",
+          "prisma_unique": "Prisma unique conflict",
+          "prisma_overflow": "Data too long",
+          "rate_limited_api_key": "API key rate limited",
+          "rate_limited_daily": "API key daily quota exceeded",
+          "rate_limited_ip": "IP rate limited",
+          "unauthorized": "Unauthorized",
+          "forbidden": "Forbidden",
+          "bad_request": "Bad request",
+          "unknown": "Unknown error"
+        }
+      }
     }
   },
   "insights": {

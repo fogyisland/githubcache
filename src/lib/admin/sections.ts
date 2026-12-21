@@ -2,6 +2,7 @@ import type { SidebarIconName } from '@/app/_components/sidebar-icons';
 
 export type AdminSectionSlug =
   | 'dashboard'
+  | 'access'
   | 'users'
   | 'api-keys'
   | 'github-tokens'
@@ -49,6 +50,7 @@ export interface AdminSection {
  */
 export const ADMIN_SECTIONS: Record<AdminSectionSlug, AdminSection> = {
   dashboard:       { slug: 'dashboard',       icon: 'dashboard',       href: '/admin',              roles: ['admin', 'operator'] },
+  access:          { slug: 'access',          icon: 'access',          href: '/admin/access',       roles: ['admin', 'operator'] },
   users:           { slug: 'users',           icon: 'users',           href: '/admin/users',        roles: ['admin'] },
   'api-keys':      { slug: 'api-keys',        icon: 'api-keys',        href: '/admin/api-keys',     roles: ['admin', 'operator'] },
   'github-tokens': { slug: 'github-tokens',   icon: 'github-tokens',   href: '/admin/github-tokens',roles: ['admin', 'operator'] },
@@ -107,7 +109,7 @@ export interface AdminGroup {
  */
 export const ADMIN_GROUPS: AdminGroup[] = [
   { slug: 'overview',   slugs: ['dashboard', 'about'],                                  roles: ['admin', 'operator'] },
-  { slug: 'access',     slugs: ['users', 'api-keys', 'github-tokens'],               roles: ['admin', 'operator'] },
+  { slug: 'access',     slugs: ['access', 'users', 'api-keys', 'github-tokens'],               roles: ['admin', 'operator'] },
   { slug: 'data',       slugs: ['repositories', 'ingestion', 'providers'],           roles: ['admin', 'operator'] },
   { slug: 'operations', slugs: ['refresh', 'queue', 'refresh-jobs', 'webhooks', 'audit', 'import', 'ingestion-report'],    roles: ['admin'] },
   { slug: 'system',     slugs: ['database', 'api-settings', 'insights', 'email', 'email-log', 'reports', 'queries', 'system-settings'], roles: ['admin'] },

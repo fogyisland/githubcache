@@ -5,7 +5,7 @@ import { lookupRepo } from '@/lib/cache/lookup';
 import { checkApiKeyHourlyLimit, checkDailyQuota } from '@/lib/rate-limit/bucket';
 import { findApiKeyByHash } from '@/lib/db/api-keys';
 import { touchApiKeyLastUsedAt } from '@/lib/api-keys/last-used-throttle';
-import { recordRequest, classifyError } from '@/lib/db/request-log';
+import { recordRequest, classifyError, ERROR_KIND } from '@/lib/db/request-log';
 import { env } from '@/lib/config/env';
 import { apiError } from '@/lib/api/errors';
 import { clientIpFromHeaders } from '@/lib/http/client-ip';
@@ -24,9 +24,9 @@ interface RouteContext {
  *   - Per-key rate limit is 50_000/hour (env: PUBLIC_REPO_RATE_PER_HOUR)
  *     — same order of magnitude as the M26 signup rate limit, so the
  *     limits across the service read consistently.
- *   - All four response paths still emit a recordRequest row, now with
- *     apiKeyId attached so the /admin/queries view can attribute
- *     traffic to the owner.
+ *   - All response paths emit a recordRequest row, including auth and
+ *     throttle failures, so /admin/access and /admin/queries account for
+ *     every hit (with source IP, repo and hit/miss outcome).
  */
 export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
   const { owner, name } = await ctx.params;
@@ -34,31 +34,60 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
   const ip = clientIpFromHeaders(req.headers);
   const repoRequested = `${owner}/${name}`;
 
+  const log = (args: {
+    apiKeyId?: bigint;
+    cacheHit: boolean;
+    statusCode: number;
+    errorKind?: string;
+    lastError?: string;
+  }): void => {
+    void recordRequest({
+      endpoint: '/api/v1/repos/[owner]/[name]',
+      ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
+      repoRequested,
+      cacheHit: args.cacheHit,
+      durationMs: Date.now() - start,
+      statusCode: args.statusCode,
+      ...(args.errorKind !== undefined ? { errorKind: args.errorKind } : {}),
+      ...(args.lastError !== undefined ? { lastError: args.lastError } : {}),
+      ...(ip !== 'unknown' ? { ip } : {}),
+    }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+  };
+
   // 1. Extract and validate X-API-Key.
   const plain = req.headers.get('x-api-key');
   if (!plain) {
+    log({
+      cacheHit: false,
+      statusCode: 401,
+      errorKind: ERROR_KIND.UNAUTHORIZED,
+      lastError: 'missing api key',
+    });
     return apiError('unauthorized', 'missing api key', {}, req);
   }
   const hash = createHash('sha256').update(plain).digest('hex');
   const apiKey = await findApiKeyByHash(hash);
   if (!apiKey || apiKey.status !== 'active') {
+    log({
+      ...(apiKey ? { apiKeyId: apiKey.id } : {}),
+      cacheHit: false,
+      statusCode: 403,
+      errorKind: ERROR_KIND.FORBIDDEN,
+      lastError: 'invalid api key',
+    });
     return apiError('forbidden', 'invalid api key', {}, req);
   }
 
   // 2. Per-key hourly rate limit (default 50_000, env-tunable).
   const rl = await checkApiKeyHourlyLimit(apiKey.id, env.PUBLIC_REPO_RATE_PER_HOUR);
   if (!rl.allowed) {
-    void recordRequest({
-      endpoint: '/api/v1/repos/[owner]/[name]',
+    log({
       apiKeyId: apiKey.id,
-      repoRequested,
       cacheHit: false,
-      durationMs: Date.now() - start,
       statusCode: 429,
-      errorKind: classifyError(null, 429),
+      errorKind: ERROR_KIND.RATE_LIMITED_API_KEY,
       lastError: 'API key rate limit exceeded',
-      ...(ip !== null ? { ip } : {}),
-    }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+    });
     return apiError(
       'rate_limited',
       'rate limit exceeded',
@@ -77,17 +106,13 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
   // 2b. Daily quota check per key
   const dq = await checkDailyQuota(apiKey.id, apiKey.dailyQuota);
   if (!dq.allowed) {
-    void recordRequest({
-      endpoint: '/api/v1/repos/[owner]/[name]',
+    log({
       apiKeyId: apiKey.id,
-      repoRequested,
       cacheHit: false,
-      durationMs: Date.now() - start,
       statusCode: 429,
-      errorKind: classifyError(null, 429),
+      errorKind: ERROR_KIND.RATE_LIMITED_DAILY,
       lastError: 'API key daily quota exceeded',
-      ...(ip !== 'unknown' ? { ip } : {}),
-    }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+    });
     return apiError(
       'rate_limited',
       'daily quota exceeded',
@@ -109,17 +134,13 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
   // 4. Lookup the repo (cache hit / miss → GitHub fetch, M20).
   const result = await lookupRepo(owner, name);
   if (result.fetch_status === 'not_found') {
-    void recordRequest({
-      endpoint: '/api/v1/repos/[owner]/[name]',
+    log({
       apiKeyId: apiKey.id,
-      repoRequested,
       cacheHit: false,
-      durationMs: Date.now() - start,
       statusCode: 404,
       errorKind: classifyError(null, 404),
       lastError: result.error,
-      ...(ip !== null ? { ip } : {}),
-    }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+    });
     return NextResponse.json(
       {
         repository: { owner, name },
@@ -132,15 +153,11 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
   if (result.fetch_status === 'pending') {
     // M20: cache miss → enqueued for scheduler fetch. v1 has no wait param,
     // so we return 202 Accepted with the same pending semantics as /api/query.
-    void recordRequest({
-      endpoint: '/api/v1/repos/[owner]/[name]',
+    log({
       apiKeyId: apiKey.id,
-      repoRequested,
       cacheHit: false,
-      durationMs: Date.now() - start,
       statusCode: 202,
-      ...(ip !== null ? { ip } : {}),
-    }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+    });
     return NextResponse.json(
       {
         repository: { owner, name },
@@ -160,17 +177,13 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
   }
   if (result.fetch_status === 'error') {
     logger.warn({ owner, name, error: result.error }, 'public v1 repo lookup error');
-    void recordRequest({
-      endpoint: '/api/v1/repos/[owner]/[name]',
+    log({
       apiKeyId: apiKey.id,
-      repoRequested,
       cacheHit: false,
-      durationMs: Date.now() - start,
       statusCode: 503,
       errorKind: classifyError(null, 503),
       lastError: result.error,
-      ...(ip !== null ? { ip } : {}),
-    }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+    });
     return NextResponse.json(
       {
         repository: { owner, name },
@@ -180,15 +193,11 @@ export async function GET(req: Request, ctx: RouteContext): Promise<Response> {
       { status: 503 },
     );
   }
-  void recordRequest({
-    endpoint: '/api/v1/repos/[owner]/[name]',
+  log({
     apiKeyId: apiKey.id,
-    repoRequested,
     cacheHit: true,
-    durationMs: Date.now() - start,
     statusCode: 200,
-    ...(ip !== null ? { ip } : {}),
-  }).catch((e: unknown) => logger.error({ err: e }, 'request log failed'));
+  });
   return NextResponse.json(
     {
       fetch_status: 'ok',

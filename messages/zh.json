@@ -137,7 +137,8 @@
         "import": "导入",
         "about": "关于",
         "ingestion-report": "入库报告",
-        "system-settings": "系统设置"
+        "system-settings": "系统设置",
+        "access": "访问概览"
       },
       "groups": {
         "overview": {
@@ -942,7 +943,7 @@
         "doneHeading": "已完成（近 24 小时）",
         "failedHeading": "已失败（近 24 小时）",
         "empty": "本区暂无任务。",
-      "showingCapped": "仅显示前 {shown} 条，共 {total} 条。",
+        "showingCapped": "仅显示前 {shown} 条，共 {total} 条。",
         "dash": "—",
         "column": {
           "id": "任务 ID",
@@ -1079,7 +1080,12 @@
           "repo": "仓库",
           "cache": "缓存",
           "latency": "延迟",
-          "status": "状态"
+          "status": "状态",
+          "ip": "来源 IP"
+        },
+        "items": {
+          "hit": "命中",
+          "miss": "未命中"
         }
       }
     },
@@ -1642,6 +1648,109 @@
       "saving": "保存中…",
       "saved": "{count, plural, =0 {未保存任何更改} =1 {已保存 1 项设置} other {已保存 # 项设置}}",
       "saveFailed": "保存失败：{error}"
+    },
+    "access": {
+      "title": "访问日志与概览",
+      "description": "汇总访问来源 IP、提交的仓库、命中情况与各维度访问趋势，支持时间窗口与明细分页。",
+      "breadcrumb": {
+        "admin": "管理员",
+        "access": "访问概览"
+      },
+      "window": {
+        "24h": "最近 24 小时",
+        "7d": "最近 7 天",
+        "30d": "最近 30 天"
+      },
+      "kpi": {
+        "totalRequests": "总访问量",
+        "uniqueIps": "来源 IP 数",
+        "cacheHitRate": "命中率",
+        "avgLatency": "平均延迟",
+        "errors": "错误数",
+        "authenticated": "已认证请求",
+        "anonymous": "匿名请求"
+      },
+      "charts": {
+        "sourceIp": "访问来源 IP 占比",
+        "sourceChannel": "请求来源端点占比",
+        "hitMiss": "命中与未命中分布",
+        "trend": "访问趋势",
+        "empty": "此时段暂无访问数据。",
+        "items": "{count} 次",
+        "hits": "命中",
+        "misses": "未命中"
+      },
+      "unknownSource": "未知来源",
+      "otherSource": "其他",
+      "ips": {
+        "heading": "热门来源 IP",
+        "empty": "此时段暂无来源 IP 数据。",
+        "column": {
+          "source": "来源 IP",
+          "requests": "请求数",
+          "hitRate": "命中率",
+          "lastSeen": "最后访问"
+        }
+      },
+      "endpoints": {
+        "heading": "按来源端点分布",
+        "empty": "此时段暂无端点数据。",
+        "column": {
+          "endpoint": "端点",
+          "requests": "请求数",
+          "hitRate": "命中率",
+          "errors": "错误",
+          "avgLatency": "平均延迟"
+        }
+      },
+      "repos": {
+        "heading": "访问最多的仓库",
+        "empty": "此时段暂无仓库访问数据。",
+        "column": {
+          "repo": "仓库",
+          "requests": "请求数",
+          "hitRate": "命中率",
+          "lastSeen": "最后访问"
+        }
+      },
+      "logs": {
+        "heading": "访问日志",
+        "empty": "此时段暂无访问日志。",
+        "anonymous": "匿名",
+        "hit": "命中",
+        "miss": "未命中",
+        "dash": "—",
+        "column": {
+          "when": "时间",
+          "ip": "来源 IP",
+          "endpoint": "端点",
+          "key": "密钥",
+          "repo": "提交仓库",
+          "cache": "命中",
+          "latency": "延迟",
+          "status": "状态",
+          "errorKind": "错误类型"
+        },
+        "errorKind": {
+          "github_not_found": "仓库不存在",
+          "github_forbidden": "GitHub 禁止访问",
+          "github_rate_limited": "GitHub 限流",
+          "github_server_error": "GitHub 服务异常",
+          "github_timeout": "GitHub 超时",
+          "no_tokens": "无可用令牌",
+          "token_invalid": "令牌无效",
+          "prisma_write": "数据库写入失败",
+          "prisma_unique": "数据唯一冲突",
+          "prisma_overflow": "字段超长",
+          "rate_limited_api_key": "API 密钥限流",
+          "rate_limited_daily": "API 密钥日配额耗尽",
+          "rate_limited_ip": "IP 限流",
+          "unauthorized": "未认证",
+          "forbidden": "禁止访问",
+          "bad_request": "请求参数错误",
+          "unknown": "未知错误"
+        }
+      }
     }
   },
   "insights": {

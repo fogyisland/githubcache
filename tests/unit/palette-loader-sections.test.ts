@@ -21,12 +21,12 @@ vi.mock('next-intl/server', () => ({
 import { loadPaletteData } from '@/lib/admin/palette-loader';
 
 describe('palette-loader — sections (M30.9 F1, M32.7.7-b)', () => {
-  it('admin sees all 23 sections (20 + M33 refresh-jobs + M35 ingestion-report + M38 system-settings)', async () => {
+  it('admin sees all 24 sections (21 + M33 refresh-jobs + M35 ingestion-report + M38 system-settings + access)', async () => {
     const data: PaletteData = await loadPaletteData('admin');
-    expect(data.sections).toHaveLength(23);
+    expect(data.sections).toHaveLength(24);
     const slugs = data.sections.map((s) => s.slug).sort();
     expect(slugs).toEqual([
-      'about', 'api-keys', 'api-settings', 'audit', 'dashboard',
+      'about', 'access', 'api-keys', 'api-settings', 'audit', 'dashboard',
       'database', 'email', 'email-log', 'github-tokens',
       'import', 'ingestion', 'ingestion-report', 'insights', 'providers', 'queries',
       'queue', 'refresh', 'refresh-jobs', 'reports', 'repositories',
@@ -34,7 +34,7 @@ describe('palette-loader — sections (M30.9 F1, M32.7.7-b)', () => {
     ]);
   });
 
-  it('operator sees only operator-visible sections (7 total)', async () => {
+  it('operator sees only operator-visible sections (8 total)', async () => {
     // palette-loader applies per-section `roles` only — `reports`,
     // `queries`, and `about` are inside admin-only sidebar groups but
     // their section-level `roles` include 'operator', so they appear
@@ -44,7 +44,7 @@ describe('palette-loader — sections (M30.9 F1, M32.7.7-b)', () => {
     const data: PaletteData = await loadPaletteData('operator');
     const slugs = data.sections.map((s) => s.slug).sort();
     expect(slugs).toEqual([
-      'about', 'api-keys', 'dashboard', 'github-tokens', 'queries', 'reports', 'repositories',
+      'about', 'access', 'api-keys', 'dashboard', 'github-tokens', 'queries', 'reports', 'repositories',
     ]);
   });
 

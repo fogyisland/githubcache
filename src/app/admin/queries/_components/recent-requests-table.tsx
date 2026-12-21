@@ -46,6 +46,7 @@ export async function RecentRequestsTable({
           <thead className="border-b border-gray-200 text-gray-500">
             <tr>
               <th className="py-2">{t('column.when')}</th>
+              <th className="py-2">{t('column.ip')}</th>
               <th className="py-2">{t('column.endpoint')}</th>
               <th className="py-2">{t('column.key')}</th>
               <th className="py-2">{t('column.repo')}</th>
@@ -60,6 +61,7 @@ export async function RecentRequestsTable({
                 <td className="py-2 font-mono text-xs text-gray-600">
                   {formatDateTime(r.createdAt, tz)}
                 </td>
+                <td className="py-2 font-mono text-xs">{r.ip ?? t('dash')}</td>
                 <td className="py-2 font-mono text-xs">{r.endpoint}</td>
                 <td className="py-2">
                   {r.keyName !== null ? (

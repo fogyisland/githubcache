@@ -25,6 +25,8 @@ export const ERROR_KIND = {
   PRISMA_UNIQUE:           'prisma_unique',
   PRISMA_OVERFLOW:         'prisma_overflow',
   RATE_LIMITED_API_KEY:    'rate_limited_api_key',
+  RATE_LIMITED_DAILY:      'rate_limited_daily',
+  RATE_LIMITED_IP:         'rate_limited_ip',
   UNAUTHORIZED:            'unauthorized',
   FORBIDDEN:               'forbidden',
   BAD_REQUEST:             'bad_request',

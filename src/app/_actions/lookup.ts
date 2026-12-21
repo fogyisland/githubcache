@@ -5,6 +5,7 @@ import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { getTranslations } from 'next-intl/server';
 import { lookupRepo, type QueryResult } from '@/lib/cache/lookup';
+import { recordRequest, ERROR_KIND } from '@/lib/db/request-log';
 import { checkIpRateLimit } from '@/lib/rate-limit/ip-bucket';
 import { clientIpFromHeaders } from '@/lib/http/client-ip';
 import { env } from '@/lib/config/env';
@@ -84,12 +85,23 @@ export async function lookupAction(
     hdrs = new Headers();
   }
   const ip = clientIpFromHeaders(hdrs);
+  const start = Date.now();
   const rl = await checkIpRateLimit(ip, env.PUBLIC_LOOKUP_RATE_PER_MIN);
   if (!rl.allowed) {
     logger.warn(
       { ip, owner, name, retryAfter: rl.retryAfterSeconds },
       'public lookup rate-limited',
     );
+    void recordRequest({
+      endpoint: '/lookup',
+      repoRequested: `${owner}/${name}`,
+      cacheHit: false,
+      durationMs: Date.now() - start,
+      statusCode: 429,
+      errorKind: ERROR_KIND.RATE_LIMITED_IP,
+      lastError: 'public lookup rate limit exceeded',
+      ...(ip !== 'unknown' ? { ip } : {}),
+    }).catch((e: unknown) => logger.error({ err: e }, 'lookup request log failed'));
     return {
       status: 'rate_limited',
       retryAfterSeconds: rl.retryAfterSeconds,
@@ -100,6 +112,28 @@ export async function lookupAction(
   // 3. Lookup
   try {
     const result = await lookupRepo(owner, name);
+    const hit = result.fetch_status === 'ok';
+    void recordRequest({
+      endpoint: '/lookup',
+      repoRequested: `${owner}/${name}`,
+      cacheHit: hit,
+      durationMs: Date.now() - start,
+      statusCode:
+        result.fetch_status === 'ok'
+          ? 200
+          : result.fetch_status === 'not_found'
+            ? 404
+            : result.fetch_status === 'error'
+              ? 503
+              : 202,
+      ...(result.fetch_status === 'not_found'
+        ? { errorKind: ERROR_KIND.GITHUB_NOT_FOUND, lastError: result.error }
+        : {}),
+      ...(result.fetch_status === 'error'
+        ? { errorKind: ERROR_KIND.GITHUB_SERVER_ERROR, lastError: result.error }
+        : {}),
+      ...(ip !== 'unknown' ? { ip } : {}),
+    }).catch((e: unknown) => logger.error({ err: e }, 'lookup request log failed'));
     // Only revalidate on a successful cache write that affects the
     // recent-lookups list. /repo/[owner]/[name] page is dynamic anyway.
     if (result.fetch_status === 'ok') {
@@ -108,6 +142,16 @@ export async function lookupAction(
     return { status: 'ok', result };
   } catch (e: unknown) {
     logger.error({ err: e, ip, owner, name }, 'public lookup failed');
+    void recordRequest({
+      endpoint: '/lookup',
+      repoRequested: `${owner}/${name}`,
+      cacheHit: false,
+      durationMs: Date.now() - start,
+      statusCode: 500,
+      errorKind: ERROR_KIND.UNKNOWN,
+      lastError: e instanceof Error ? e.message : String(e),
+      ...(ip !== 'unknown' ? { ip } : {}),
+    }).catch((err: unknown) => logger.error({ err }, 'lookup request log failed'));
     return { status: 'error', message: t('generic') };
   }
 }
