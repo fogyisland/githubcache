@@ -62,7 +62,7 @@ function getSweeper(): NodeJS.Timeout {
     g.__importSourceSweeper = setInterval(() => {
       sweepIdlePools().catch((e: unknown) => {
         // The sweeper is fire-and-forget. Log and keep going.
-        // eslint-disable-next-line no-console
+
         console.error('[import-pool] sweeper failed:', e);
       });
       // Don't keep the process alive on the sweeper timer alone.

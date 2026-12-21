@@ -74,7 +74,7 @@ async function seedJobs(): Promise<SeededJob[]> {
       priority: j.priority,
     });
     testJobIds.push(j.id);
-    // eslint-disable-next-line no-await-in-loop
+
     await new Promise((r) => setTimeout(r, 5));
   }
 
@@ -116,7 +116,7 @@ async function seedJobs(): Promise<SeededJob[]> {
       priority: j.priority,
     });
     testJobIds.push(j.id);
-    // eslint-disable-next-line no-await-in-loop
+
     await new Promise((r) => setTimeout(r, 5));
   }
   return inserted;

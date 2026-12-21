@@ -51,7 +51,7 @@ describe('env loader', () => {
     let captured: unknown = null;
     try {
       const mod = await import('@/lib/config/env');
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
       const _ = mod.env.LOG_LEVEL;
     } catch (e: unknown) {
       captured = e;

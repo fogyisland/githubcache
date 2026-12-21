@@ -82,7 +82,7 @@ function formatParts(
   try {
     fmt = new Intl.DateTimeFormat('en-CA', { ...opts, timeZone: safeTz });
   } catch (e: unknown) {
-    // eslint-disable-next-line no-console
+
     console.warn('[datetime] invalid timezone, falling back to default:', safeTz, e);
     fmt = new Intl.DateTimeFormat('en-CA', { ...opts, timeZone: DEFAULT_TIMEZONE });
   }

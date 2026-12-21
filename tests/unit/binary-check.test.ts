@@ -59,7 +59,7 @@ describe('binary-check after checkBinaries()', () => {
     // environmental — skip the assertion rather than fail.
     const result = await checkBinaries();
     if (!result.mysqldump.available || !result.gzip.available) {
-      // eslint-disable-next-line no-console
+
       console.warn(
         '[binary-check test] mysqldump/gzip missing on this host — skipping availability assertions',
         result,
