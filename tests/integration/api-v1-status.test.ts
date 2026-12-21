@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { GET } from '@/app/api/v1/status/route';
+import { resetStatusDriftCache } from '@/lib/api-docs/v1-status';
 import { prisma } from '@/lib/db/client';
 
 const TEST_REPO_OWNER_PREFIX = 'api-v1-status-';
@@ -22,17 +23,37 @@ async function cleanup(): Promise<void> {
 }
 
 describe('GET /api/v1/status — full endpoint', () => {
+  let originalDriftCacheMs: string | undefined;
+
   beforeAll(async () => {
+    // `collectV1Status()` memoises the whole payload for 5 s (and the drift
+    // probe for STATUS_DRIFT_CACHE_MS) so uptime-monitor polling doesn't
+    // re-scan information_schema on every hit. Every test below seeds rows
+    // and then asserts on the very next GET, so it needs a fresh snapshot
+    // per call: `0` disables both caches (see src/lib/api-docs/v1-status.ts
+    // — "`0` disables the cache, which is what tests that need a fresh
+    // probe should set"). Without this, the suite silently asserts against
+    // the previous test's payload.
+    originalDriftCacheMs = process.env['STATUS_DRIFT_CACHE_MS'];
+    process.env['STATUS_DRIFT_CACHE_MS'] = '0';
+    resetStatusDriftCache();
     await cleanup();
   });
 
   beforeEach(async () => {
+    resetStatusDriftCache();
     await cleanup();
   });
 
   afterAll(async () => {
     await cleanup();
     await prisma.$disconnect();
+    if (originalDriftCacheMs === undefined) {
+      delete process.env['STATUS_DRIFT_CACHE_MS'];
+    } else {
+      process.env['STATUS_DRIFT_CACHE_MS'] = originalDriftCacheMs;
+    }
+    resetStatusDriftCache();
   });
 
   it('1) returns 200 with full shape when healthy', async () => {
@@ -359,13 +380,11 @@ describe('GET /api/v1/status — full endpoint', () => {
   });
 
   it('8) db down: returns 503 with ok:false and zero counts', async () => {
-    // PRE-EXISTING (M30.7c): the route's degraded 503 payload omits
-    // `tick_ms` + `batch_size` which the schema requires, so safeParse
-    // fails and the route falls through to 500 internal_error. This is
-    // outside the M31 scope. The prototype patch below was the
-    // minimal change to get `vi.spyOn` to work against the Proxy
-    // export — but it surfaces as 500 because of (b). Tracked as a
-    // TODO for a separate follow-up.
+    // The degraded 503 payload now carries `scheduler.tick_ms` +
+    // `scheduler.batch_size` (commit 13b1b80), so `v1StatusSchema.safeParse`
+    // succeeds and the route answers 503 instead of the old 500
+    // internal_error. Patching `PrismaClient.prototype.$queryRaw` is the
+    // minimal way to simulate an unreachable DB against the Proxy export.
     const PrismaClientMod = await import('@prisma/client') as unknown as {
       PrismaClient: { prototype: Record<string, unknown> };
     };
